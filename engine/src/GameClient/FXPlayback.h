@@ -139,6 +139,7 @@ public:
 	const ScorchBuffer &scorches() const { return m_scorches; }
 	const std::vector<DecalFx> &decals() const { return m_decals; }
 	const LightPulsePool &lightPulses() const { return m_lightPulses; }
+	LightPulsePool &lightPulses() { return m_lightPulses; } // lane LIGHTDRAW-1: the draw lights follow the presented frame
 	// lane LIGHTDRAW-1: called at the start of every client step with the light pool, before the lights' On_Frame_Update: the game's W3DLightDraw modules
 	// draw there (W3DLightDrawSet; retail draws each drawable once per Display::draw at the 30 FPS limit). Empty: none.
 	void setStepHook(std::function<void(LightPulsePool &)> hook) { m_stepHook = std::move(hook); }

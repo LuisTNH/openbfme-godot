@@ -2583,6 +2583,7 @@ void GameWorld::advance(double delta)
 	{
 		heldClientWork();
 	}
+	followLightDraws();
 	const double t1 = nowMs();
 	m_lastNewModels = m_lastNewStreakMaterials = 0;
 	m_lastNewModelMs = 0.0;
@@ -2726,6 +2727,21 @@ void GameWorld::syncBuffs(double dt)
 		}
 		it = m_buffInstances.erase(it);
 	}
+}
+
+void GameWorld::followLightDraws()
+{
+	// lane LIGHTDRAW-1: the lights stand where this render frame draws their drawables (the presentation is applied: LiveGame::advance), also in a render
+	// frame heldClientWork skips; it reads the drawables and the presented frame only, never the live logic
+	if (!m_liveFX || m_lightDraws.size() == 0)
+	{
+		return;
+	}
+	const double tl = nowMs();
+	const std::shared_ptr<const LogicSnapshot> presented = m_game->presentedSnapshot();
+	m_lightDraws.follow(m_game->drawables(), presented.get(), m_shroudDrawn, m_fxPlayer->playback()->lightPulses());
+	m_fxPlayer->updateLightPulseUniforms();
+	m_lightDrawMs += timing::elapsedMs(tl);
 }
 
 void GameWorld::heldClientWork()

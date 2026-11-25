@@ -170,6 +170,43 @@ void W3DLightDrawSet::update(const std::vector<Source> &sources, LightPulsePool 
 	}
 }
 
+W3DLightDrawSet::Source W3DLightDrawSet::sourceOf(const Drawable &d, std::uint64_t key, const LogicSnapshot *presented, bool shroudDrawn)
+{
+	const DrawEntry &e = d.entries()[key & 0xFF];
+	Source s;
+	s.key = key;
+	s.data = dynamic_cast<const W3DLightDrawModuleData *>(e.data);
+	s.position = *d.getPosition();
+	// ZH Drawable::updateHiddenStatus: hidden or hidden by stealth reaches every draw module's setHidden; a script's module hide likewise
+	s.hidden = e.moduleHidden || d.presentedLook(presented, false).hidden;
+	// ZH Drawable::draw returns early for a drawable fully under the shroud: its modules are not drawn this frame
+	s.drawn = s.hidden || !d.presentedLook(presented, shroudDrawn).hidden;
+	return s;
+}
+
+void W3DLightDrawSet::follow(const DrawableManager &drawables, const LogicSnapshot *presented, bool shroudDrawn, LightPulsePool &pool)
+{
+	if (m_manager != &drawables || pool.generation() != m_poolGeneration)
+	{
+		return; // the next update starts the set again
+	}
+	for (const auto &kv : m_modules)
+	{
+		const Drawable *d = drawables.find((DrawableID)(kv.first >> 8));
+		if (!d)
+		{
+			continue; // destroyed: the next update releases its light
+		}
+		const Source s = sourceOf(*d, kv.first, presented, shroudDrawn);
+		LightPulseFx &light = pool.drawLight(kv.second.handle);
+		light.enabled = !s.hidden;
+		if (!s.hidden && s.drawn)
+		{
+			light.position = s.position;
+		}
+	}
+}
+
 void W3DLightDrawSet::update(const DrawableManager &drawables, const LogicSnapshot *presented, bool shroudDrawn, LightPulsePool &pool)
 {
 	if (m_manager != &drawables || pool.generation() != m_poolGeneration)
@@ -214,16 +251,7 @@ void W3DLightDrawSet::update(const DrawableManager &drawables, const LogicSnapsh
 			continue; // destroyed: its module goes with it
 		}
 		m_candidates[kept++] = key;
-		const DrawEntry &e = d->entries()[key & 0xFF];
-		Source s;
-		s.key = key;
-		s.data = dynamic_cast<const W3DLightDrawModuleData *>(e.data);
-		s.position = *d->getPosition();
-		// ZH Drawable::updateHiddenStatus: hidden or hidden by stealth reaches every draw module's setHidden; a script's module hide likewise
-		s.hidden = e.moduleHidden || d->presentedLook(presented, false).hidden;
-		// ZH Drawable::draw returns early for a drawable fully under the shroud: its modules are not drawn this frame
-		s.drawn = s.hidden || !d->presentedLook(presented, shroudDrawn).hidden;
-		m_frame.push_back(s);
+		m_frame.push_back(sourceOf(*d, key, presented, shroudDrawn));
 	}
 	m_candidates.resize(kept);
 	update(m_frame, pool);
@@ -233,7 +261,7 @@ std::string W3DLightDrawStopLine()
 {
 	return "[S-113] W3DLightDraw (lane LIGHTDRAW-1): ported from RotWK: the module data (RW 0x4CF515, table RW 0xBE3638), the light the constructor takes "
 		   "(RW 0x4CF121: Diffuse, FarAttenStart 1, FarAttenEnd Radius, no fade), the draw's flicker and pulse into the light's Intensity and its position "
-		   "at the drawable's (RW 0x4CF2B5), setHidden (RW 0x4CF29D); inference: the draw runs on the 30 Hz client step, the module's Random_Float is a "
+		   "at the drawable's (RW 0x4CF2B5), setHidden (RW 0x4CF29D); inference: the draw runs on the 30 Hz client step (the position follows every presented frame), the module's Random_Float is a "
 		   "generator of its own, the light's Ambient is not drawn (the object shaders take a light's diffuse only), the lights reach the four "
 		   "dynamic-light slots of the object shaders as one set per frame (the nearest to the camera of those in view; retail picks per object), "
 		   "a light whose drawable was never drawn stands at the drawable's position (not at its bone), retail's pool reuse of a hidden draw's disabled "

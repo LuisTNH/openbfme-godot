@@ -360,10 +360,27 @@ TEST_CASE("lightdraw1: the drawables' W3DLightDraw entries reach the set (a synt
 	set.update(dm, nullptr, false, pool); // a known slot is not scanned twice
 	CHECK(set.size() == 1);
 	CHECK(pool.drawLightCount() == 1);
+	// the render frame's presentation moves the drawable after the step: follow moves the light with it, without a draw step of its own
+	Drawable *moved = dm.findByObject(o->getID());
+	REQUIRE(moved);
+	const float phase = set.find(key)->phase();
+	const Coord3D there{ 123.0f, 45.0f, 6.0f };
+	moved->setPosition(&there);
+	CHECK(pool.drawLights()[h].position.x != 123.0f);
+	set.follow(dm, nullptr, false, pool);
+	CHECK(pool.drawLights()[h].position.x == 123.0f);
+	CHECK(pool.drawLights()[h].position.y == 45.0f);
+	CHECK(pool.drawLights()[h].position.z == 6.0f);
+	CHECK(pool.drawLights()[h].enabled);
+	CHECK(pool.drawLights()[h].intensity == 7.0f);
+	CHECK(set.find(key)->phase() == phase);
+	const ObjectID id = o->getID(); // o is freed by processDestroyList
 	lw.logic->destroyObject(o);
 	lw.logic->processDestroyList();
 	dm.applyEvents(rec.take());
-	REQUIRE(dm.findByObject(o->getID()) == nullptr);
+	REQUIRE(dm.findByObject(id) == nullptr);
+	set.follow(dm, nullptr, false, pool); // a destroyed drawable's light stays until the next update releases it
+	CHECK(set.size() == 1);
 	set.update(dm, nullptr, false, pool);
 	CHECK(set.size() == 0);
 	CHECK(pool.drawLightCount() == 0);

@@ -45,6 +45,7 @@
 #include <string>
 #include <vector>
 
+class Drawable;
 class DrawableManager;
 struct LogicSnapshot;
 
@@ -115,6 +116,9 @@ public:
 	// entries never change), the known ones each frame. `presented` and `shroudDrawn` decide hidden / drawn as the model draws do
 	// (Drawable::presentedLook). A different manager, or a cleared pool, starts the set again.
 	void update(const DrawableManager &drawables, const LogicSnapshot *presented, bool shroudDrawn, LightPulsePool &pool);
+	// The known modules' lights at their drawables' positions now (on / off too), without a draw step: the render frame's, once its presentation is
+	// applied. With the logic on its worker the effect player steps before LiveGame::advance presents, so update alone leaves a light a render frame behind.
+	void follow(const DrawableManager &drawables, const LogicSnapshot *presented, bool shroudDrawn, LightPulsePool &pool);
 	void reset();
 
 	size_t size() const { return m_modules.size(); }
@@ -123,6 +127,7 @@ public:
 	CrtRand &random() { return m_random; }
 
 private:
+	static Source sourceOf(const Drawable &d, std::uint64_t key, const LogicSnapshot *presented, bool shroudDrawn);
 	struct Module
 	{
 		W3DLightDraw draw;
