@@ -157,7 +157,7 @@
 ##     --qa-tag=<name>       the run's name in the screenshots (--screens: qa1-<tag>-*.png)
 ##     --teams=<t0,t1,...>   (with --auto) the lobby Team of each slot in order (-1 = none)
 ##     --qa-scene=<name>     (lane QA-2, with --qa) instead of playing, one feedback scene (scripts/qa_scene.gd: melee, archers, troll, rohirrim, charge,
-##                           garrison, grond, wall) is set up by a logged test hook, ordered through the HUD's input and recorded (--screens)
+##                           garrison, grond, wall, lights) is set up by a logged test hook, ordered through the HUD's input and recorded (--screens)
 ##   lane MP-1, a LAN game without the shell's lobby screens (GameNetwork/LANLobby.h: join by address; the APT LAN lobby is NET-2):
 ##     --net-host=PORT       host a game: --map, --seed, --net-slots=kind:Faction:start:team;... (kind human / easy / medium / hard / brutal; the
 ##                           first human slot is the host's), --net-run-ahead=N, --net-crc=N (CRC interval)
@@ -5475,7 +5475,7 @@ func _perf_frame(delta: float) -> void:
 	var t: Dictionary = _world.get_frame_timings() if _world.has_method("get_frame_timings") else {}
 	if _perf and _perf_times.back() > 50.0: # lane PERF-1 r2: a long frame and what the C++ side of it spent
 		print("GAME HITCH %.1f ms at logic frame %d: %s" % [_perf_times.back(), _world.get_presented_frame(), JSON.stringify(t)])
-	for k in ["logic_ms", "sync_ms", "streak_ms", "dyn_pose_ms", "dyn_upload_ms", "main_cpu_ms"]:
+	for k in ["logic_ms", "sync_ms", "streak_ms", "light_draw_ms", "light_draws", "lights_shown", "dyn_pose_ms", "dyn_upload_ms", "main_cpu_ms"]:
 		if not _perf_parts.has(k):
 			_perf_parts[k] = 0.0
 		_perf_parts[k] += t.get(k, 0.0)
