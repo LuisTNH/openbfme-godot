@@ -5,4 +5,5 @@
 
 set(OPENBFME_PORT117_TESTS
     tests/test_port_117.cpp
+    tests/test_summon_edain.cpp
 )
