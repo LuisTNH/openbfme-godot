@@ -1,0 +1,45 @@
+# Fork-only probe (LuisTNH/openbfme-godot, never part of an upstream pull request): builds the unit tests on macOS arm64 and runs
+# test_mp3_impairment.cpp 20 times, to see the PR #535 change on the runner where the flake happened
+name: macOS probe
+
+on:
+  push:
+    branches:
+      - ci/macos-probe
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: macOS probe (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Install the build tools
+        run: brew install ninja
+      - name: Configure
+        run: >-
+          cmake -S engine -B engine/build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBFME_BUILD_TESTS=ON
+          -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+      - name: Build the unit test executable
+        run: cmake --build engine/build-macos --target openbfme_tests
+      - name: test_mp3_impairment.cpp 20 times
+        run: |
+          red=0
+          for i in $(seq 1 20); do
+            if engine/build-macos/openbfme_tests -sf='*test_mp3_impairment.cpp' > run_$i.log 2>&1; then r=ok; else r=RED; red=$((red+1)); fi
+            echo "run $i: $r $(grep -E 'test cases' run_$i.log | tail -1)"
+            grep -E 'ERROR|values:' run_$i.log | head -6 || true
+          done
+          echo "red runs: $red of 20"
+          test $red -eq 0
