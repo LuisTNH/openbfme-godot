@@ -1,4 +1,4 @@
-# Fork-only probe (LuisTNH/openbfme-godot, never part of an upstream pull request): builds the unit tests on macOS arm64 and runs
+# Fork-only probe (LuisTNH/openbfme-godot, never part of an upstream pull request): builds the unit tests on macOS (Intel and arm64) and runs
 # test_mp3_impairment.cpp 20 times, to see the PR #535 change on the runner where the flake happened
 name: macOS probe
 
@@ -17,7 +17,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15]
+        include:
+          - { os: macos-15-intel, arch: x86_64 }
+          - { os: macos-26, arch: arm64 }
+          - { os: macos-15, arch: arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -30,7 +33,7 @@ jobs:
       - name: Configure
         run: >-
           cmake -S engine -B engine/build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBFME_BUILD_TESTS=ON
-          -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+          -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
       - name: Build the unit test executable
         run: cmake --build engine/build-macos --target openbfme_tests
       - name: test_mp3_impairment.cpp 20 times
