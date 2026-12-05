@@ -1,12 +1,16 @@
 // OpenBFME tests for SpawnUnitBehavior's update (RW 0x8BC9B0) on synthetic data: the gates, the one press of SpawnOnce, a valid UnitCommand's press (no retail
-// 2.01 object has one: the egg's button is commented out), the snapshot. The retail egg and queue are the retail test's (test_hud_spawn_unit_retail.cpp).
+// 2.01 object has one: the egg's button is commented out), its frame and its cost with and without SpawnOnce, the snapshot. The retail egg and queue are the
+// retail test's (test_hud_spawn_unit_retail.cpp).
 
 #include "doctest.h"
 
 #include "CombatTestUtil.h"
 #include "ProdTestUtil.h"
 
+#include "Common/Player.h"
 #include "Common/StateHash.h"
+#include "Common/Thing/ThingTemplate.h"
+#include "GameClient/ControlBarCommands.h"
 #include "Common/XferLoad.h"
 #include "Common/XferSave.h"
 #include "GameLogic/Combat/CombatNames.h"
@@ -67,6 +71,95 @@ struct SpawnWorld : CombatWorld
 		SpawnUnitBehavior *m = dynamic_cast<SpawnUnitBehavior *>(o->findModule("SpawnUnitBehavior"));
 		REQUIRE(m);
 		return m;
+	}
+};
+// a camp that builds a recruit (cost 100, 2 s = 10 frames) from its own button; SpawnUnitBehavior presses that button
+std::string camp(const std::string &name, const std::string &once)
+{
+	return "Object " + name + "\n"
+		   "  KindOf = STRUCTURE SELECTABLE IMMOBILE\n"
+		   "  CommandSet = SpawnPressCampSet\n"
+		   "  Geometry = BOX\n"
+		   "  GeometryMajorRadius = 20\n"
+		   "  GeometryMinorRadius = 20\n"
+		   "  GeometryHeight = 20\n"
+		   "  Body = ActiveBody ModuleTag_Body\n"
+		   "    MaxHealth = 100\n"
+		   "  End\n"
+		   "  Behavior = ProductionUpdate ModuleTag_PU\n"
+		   "    MaxQueueEntries = 3\n"
+		   "  End\n"
+		   "  Behavior = QueueProductionExitUpdate ModuleTag_Exit\n"
+		   "    UnitCreatePoint = X:0.0 Y:-30.0 Z:0.0\n"
+		   "    NaturalRallyPoint = X:0.0 Y:-60.0 Z:0.0\n"
+		   "    ExitDelay = 0\n"
+		   "  End\n"
+		   "  Behavior = SpawnUnitBehavior ModuleTag_Spawn\n"
+		   "    UnitName = SpawnPressRecruit\n"
+		   "    UnitCommand = Command_SpawnPressRecruit\n" + once + "  End\n"
+		   "End\n";
+}
+
+const char kRecruit[] =
+	"Object SpawnPressRecruit\n"
+	"  BuildCost = 100\n"
+	"  BuildTime = 2.0\n"
+	"  CommandPoints = 4\n"
+	"  KindOf = SELECTABLE INFANTRY\n"
+	"  Geometry = CYLINDER\n"
+	"  GeometryMajorRadius = 8\n"
+	"  GeometryMinorRadius = 8\n"
+	"  GeometryHeight = 20\n"
+	"  Body = ActiveBody ModuleTag_Body\n"
+	"    MaxHealth = 100\n"
+	"  End\n"
+	"  Behavior = AIUpdateInterface ModuleTag_AI\n"
+	"  End\n"
+	"End\n";
+
+const char kCampCommands[] =
+	"CommandButton Command_SpawnPressRecruit\n  Command = UNIT_BUILD\n  Object = SpawnPressRecruit\nEnd\n"
+	"CommandSet SpawnPressCampSet\n  1 = Command_SpawnPressRecruit\nEnd\n";
+
+struct PressWorld : CombatWorld
+{
+	CommandStore commands;
+	CommandStore *savedStore = nullptr;
+
+	PressWorld()
+	{
+		savedStore = TheCommandStore;
+		TheCommandStore = &commands;
+		commands.setThingFactory(&w.things);
+		w.fx.env.blocks.registerBlock("CommandButton", [](INI *ini) { CommandStore::parseCommandButtonDefinitionGlobal(ini); });
+		w.fx.env.blocks.registerBlock("CommandSet", [](INI *ini) { CommandStore::parseCommandSetDefinitionGlobal(ini); });
+		combat().setAutoAcquireEnabled(false);
+		logic->productionSettings() = prodtest::defaultSettings();
+		logic->partition().setRegion(0.0f, 0.0f, 1000.0f, 1000.0f); // the terrain's extent (RW 0x62FCCD)
+		std::string err = w.load(camp("SpawnPressOnce", "    SpawnOnce = Yes\n") + camp("SpawnPressAgain", "") + kRecruit, INI_LOAD_OVERWRITE, "spawnpress.ini");
+		REQUIRE_MESSAGE(err.empty(), err);
+		err = w.load(kCampCommands, INI_LOAD_OVERWRITE, "spawnpresscommands.ini");
+		REQUIRE_MESSAGE(err.empty(), err);
+		playerOf('A')->getMoney()->init();
+		playerOf('A')->getMoney()->deposit(1000, false);
+	}
+	~PressWorld() { TheCommandStore = savedStore; }
+	int recruits()
+	{
+		int n = 0;
+		for (Object *o = logic->getFirstObject(); o; o = o->getNextObject())
+		{
+			n += o->getTemplate()->getName() == "SpawnPressRecruit" && !o->isEffectivelyDead();
+		}
+		return n;
+	}
+	// the camp, built, its first update done; the frame its press queues the recruit
+	int firstPress(Object *c)
+	{
+		c->friend_onBuildComplete();
+		ProductionUpdateInterface *q = c->getProductionUpdate();
+		REQUIRE(q);
+		return runUntil([q] { return q->getProductionCount() == 1; }, 40);
 	}
 };
 } // namespace
@@ -273,4 +366,40 @@ TEST_CASE("SpawnUnitBehavior: a save from before the port (the class's version 1
 	future.front() = 3;
 	XferLoad bad(future);
 	CHECK_THROWS_AS(m->xfer(bad), XferException);
+}
+
+TEST_CASE("SpawnUnitBehavior: the press of UnitCommand's button (CMD_FROM_AI, RW 0x8BCB0D) queues UnitName and pays for it; with SpawnOnce the camp presses once")
+{
+	PressWorld e;
+	Object *c = e.unit("SpawnPressOnce", 'A', 300, 300);
+	SpawnUnitBehavior *m = SpawnWorld::moduleOf(c);
+	REQUIRE(TheCommandStore->findCommandButton("Command_SpawnPressRecruit"));
+	ProductionUpdateInterface *q = c->getProductionUpdate();
+	CHECK(e.firstPress(c) == 6); // the update of frame 6, the first at logic frame 5 or later (updates at 1, 6, 11 ...)
+	CHECK(e.logic->getFrame() == 6u);
+	REQUIRE(q->getProductionCount() == 1);
+	CHECK(q->firstProduction()->objectToProduce->getName() == "SpawnPressRecruit");
+	CHECK(e.cash('A') == 900);
+	CHECK_FALSE(m->oncePressPending());
+	CHECK(e.runUntil([&e] { return e.recruits() == 1; }, 60) == 10); // BuildTime 2 s
+	CHECK(q->getProductionCount() == 0);
+	e.frames(40); // eight more updates, the queue empty
+	CHECK(q->getProductionCount() == 0);
+	CHECK(e.recruits() == 1);
+	CHECK(e.cash('A') == 900);
+}
+
+TEST_CASE("SpawnUnitBehavior: without SpawnOnce the camp presses again at its first update after the queue has emptied")
+{
+	PressWorld e;
+	Object *c = e.unit("SpawnPressAgain", 'A', 300, 300);
+	ProductionUpdateInterface *q = c->getProductionUpdate();
+	CHECK(e.firstPress(c) == 6);
+	REQUIRE(q->getProductionCount() == 1);
+	// the recruit leaves the queue in frame 16 and the update of that frame (6 + 5 + 5) finds the queue empty and presses again
+	CHECK(e.runUntil([&e] { return e.recruits() == 1; }, 60) == 10);
+	CHECK(e.logic->getFrame() == 16u);
+	REQUIRE(q->getProductionCount() == 1);
+	CHECK(e.recruits() == 1);
+	CHECK(e.cash('A') == 800);
 }
