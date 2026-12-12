@@ -261,7 +261,7 @@ TEST_CASE("TEAM_GUARD_OBJECT (RW 0x7C023F -> AI command 0x1F, privateGuardObject
 	const Coord3D spot = gs->guardMachine()->guardPosition();
 	CHECK(spot.x == ward->getPosition()->x);
 	CHECK(spot.y == ward->getPosition()->y);
-	// the AI's + 0x64 is hashed, and saved (AI snapshot version 8) and loaded back
+	// the AI's + 0x64 is hashed, and saved (AI snapshot version 10) and loaded back
 	StateHasher with;
 	ai->crc(with);
 	CHECK(with.value() != before.value());
@@ -297,6 +297,92 @@ TEST_CASE("TEAM_GUARD_OBJECT (RW 0x7C023F -> AI command 0x1F, privateGuardObject
 	CHECK(ai->guardObject() == INVALID_ID);
 	CHECK(ai->guardTeam() == w.teamA()->getID());
 	CHECK(e.stats().unportedActions.empty());
+}
+
+TEST_CASE("TEAM_GUARD_OBJECT save layout: the guarded object is AI snapshot version 10, after the v8 slot (uint32, LOCAL-187's engaged expiry frame, "
+		  "#522) and the v9 slot (bool, AIRampageState's script lock, #501), both written as 0; a fresh world loads the ward's id back, a combined "
+		  "writer's nonzero slots are read and discarded, and an older snapshot has no ward")
+{
+	// the AI's snapshot tail of a plain AIUpdateInterface: ... v7's retry tail, [v8 u32][v9 bool][v10 object id]
+	auto makeWorld = [](combattest::CombatWorld &w, Object *&guard, Object *&ward) {
+		startEngine(*w.logic);
+		guard = w.unit("Swordsman", 'A', 300.0f, 300.0f);
+		ward = w.unit("Swordsman", 'B', 900.0f, 700.0f);
+		ward->setName("Ward");
+		w.frames(2);
+	};
+	combattest::CombatWorld w;
+	Object *guard = nullptr;
+	Object *ward = nullptr;
+	makeWorld(w, guard, ward);
+	AIUpdateInterface *ai = guard->getAIUpdateInterface();
+	REQUIRE(ai != nullptr);
+	// a unit that guards nothing keeps the old layout (version 2 on a fresh AI: no slots, no ward)
+	XferSave oldSaved;
+	ai->xferAIState(oldSaved);
+	REQUIRE(!oldSaved.data().empty());
+	CHECK(oldSaved.data()[0] == 2);
+	ScriptActions::execute(w.logic->scriptEngine(), act("TEAM_GUARD_OBJECT", { sp(3, qual(w.teamA())), sp(14, "Ward") }));
+	REQUIRE(ai->guardObject() == ward->getID());
+	REQUIRE(ward->getID() != INVALID_ID);
+	XferSave saved;
+	ai->xferAIState(saved);
+	const std::vector<std::uint8_t> &bytes = saved.data();
+	REQUIRE(bytes.size() > 9); // tolerance: a precondition (a version byte and more before the 9-byte tail), the size is not what is tested
+	CHECK(bytes[0] == 10);
+	const size_t tail = bytes.size() - 9;
+	for (size_t i = 0; i < 4; ++i)
+	{
+		CHECK(bytes[tail + i] == 0); // the v8 slot (#522's engaged expiry frame) written as 0
+	}
+	CHECK(bytes[tail + 4] == 0); // the v9 slot (#501's script lock) written as false
+	const std::uint32_t id = ward->getID();
+	CHECK(bytes[tail + 5] == (std::uint8_t)(id & 0xFFu));
+	CHECK(bytes[tail + 6] == (std::uint8_t)((id >> 8) & 0xFFu));
+	CHECK(bytes[tail + 7] == (std::uint8_t)((id >> 16) & 0xFFu));
+	CHECK(bytes[tail + 8] == (std::uint8_t)((id >> 24) & 0xFFu));
+
+	// a fresh world with the same objects (the same ids issued) loads the ward's id back
+	combattest::CombatWorld w2;
+	Object *guard2 = nullptr;
+	Object *ward2 = nullptr;
+	makeWorld(w2, guard2, ward2);
+	REQUIRE(ward2->getID() == ward->getID());
+	AIUpdateInterface *ai2 = guard2->getAIUpdateInterface();
+	REQUIRE(ai2 != nullptr);
+	REQUIRE(ai2->guardObject() == INVALID_ID);
+	{
+		XferLoad load(bytes);
+		ai2->xferAIState(load);
+		REQUIRE(load.atEnd());
+	}
+	CHECK(ai2->guardObject() == ward->getID());
+	StateHasher zeroSlots;
+	ai2->crc(zeroSlots);
+
+	// the combined writer (#522 + #501 + this) fills the slots: a nonzero expiry frame and a set lock; this reader skips them, the ward still lands,
+	// and the hash is the same (the slots are not this branch's state)
+	std::vector<std::uint8_t> combined = bytes;
+	combined[tail + 0] = 0x34;
+	combined[tail + 1] = 0x12;
+	combined[tail + 4] = 1;
+	{
+		XferLoad load(combined);
+		ai2->xferAIState(load);
+		REQUIRE(load.atEnd());
+	}
+	CHECK(ai2->guardObject() == ward->getID());
+	StateHasher filledSlots;
+	ai2->crc(filledSlots);
+	CHECK(filledSlots.value() == zeroSlots.value());
+
+	// an older snapshot (version 2) has no ward: the load clears it
+	{
+		XferLoad load(oldSaved.data());
+		ai2->xferAIState(load);
+		REQUIRE(load.atEnd());
+	}
+	CHECK(ai2->guardObject() == INVALID_ID);
 }
 
 TEST_CASE("bfme2camp1 TEAM_SET_MODELCONDITION_FOR_DURATION (RW 0x7C649A): every member gets the timed bit (RW 0x68B581 -> RW 0x8E2C0F) for _ftol2(5 * "
