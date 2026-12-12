@@ -622,21 +622,12 @@ TEST_CASE("LOCAL-81 TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT (RW 0x7C1B6
 	Object *h1 = fx.spawn("NEHero", team, 100.0f, 100.0f);
 	Object *h2 = fx.spawn("NEPlainHero", team, 300.0f, 100.0f); // no command set: the team form doesn't test it
 	fx.spawn("NESoldier", team, 200.0f, 100.0f);              // no module
-	Object *nearSource = fx.spawn("NESoldier", fx.p1->getDefaultTeam(), 100.0f, 160.0f);
+	Object *nearSource = fx.spawn("NESoldier", fx.p1->getDefaultTeam(), 300.0f, 160.0f);
 	Object *nearCenter = fx.spawn("NESoldier", fx.p1->getDefaultTeam(), 200.0f, 150.0f);
 	(void)nearSource;
-	const std::vector<Object *> group = ScriptActions::teamAIGroup(*team);
-	REQUIRE(group.size() == 3u);
-	Object *source = nullptr;
-	for (Object *o : group)
-	{
-		if (!source && fx.power(*o))
-		{
-			source = o;
-		}
-	}
-	REQUIRE(source != nullptr);
-	Object *other = source == h1 ? h2 : h1;
+	// the group is newest first (RW 0x7A3D3D from Team + 0x38): the soldier, h2, h1; the first with the module is h2
+	Object *source = h2;
+	Object *other = h1;
 	auto run = [&]() { fx.execAction(act("TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT", { sp(3, teamName), sp(42, "Command_NEOcl") })); };
 
 	// the source not ready: nobody casts, even the other hero whose power is ready
@@ -690,5 +681,83 @@ TEST_CASE("LOCAL-81 TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT: a button w
 	const Object *m = fx.marker(*bobHero);
 	REQUIRE(m != nullptr);
 	CHECK(m->getPosition()->y == alice->getPosition()->y);
+	CHECK(fx.logic->scriptEngine().stats().unportedActions.empty());
+}
+
+TEST_CASE("LOCAL-81 TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT: the group is newest first (RW 0x66362D / 0x6632C9, RW 0x770917 -> 0x5FFFBF), so the "
+		  "newer of two casters is the source: it alone being ready lets both cast, the older alone being ready casts nothing")
+{
+	NearEnemyFx fx;
+	Team *team = fx.p0->getDefaultTeam();
+	const std::string teamName = "Alice/" + team->getName();
+	Object *older = fx.spawn("NEHero", team, 100.0f, 100.0f);
+	Object *newer = fx.spawn("NEHero", team, 140.0f, 100.0f);
+	Object *enemy = fx.spawn("NESoldier", fx.p1->getDefaultTeam(), 120.0f, 300.0f);
+	auto run = [&]() { fx.execAction(act("TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT", { sp(3, teamName), sp(42, "Command_NEOcl") })); };
+
+	// only the older one ready: the source (the newer) isn't, nobody casts
+	fx.power(*newer)->setReadyFrame(1000000u);
+	REQUIRE(fx.power(*older)->isReady());
+	run();
+	CHECK(fx.marker(*older) == nullptr);
+	CHECK(fx.marker(*newer) == nullptr);
+	CHECK(fx.power(*older)->isReady());
+
+	// only the newer one ready: the source is ready, the team casts at the enemy (the older too: no per-member test, RW 0x76FA2A)
+	fx.power(*newer)->setReadyFrame(0u);
+	fx.power(*older)->setReadyFrame(1000000u);
+	REQUIRE(fx.power(*newer)->isReady());
+	REQUIRE_FALSE(fx.power(*older)->isReady());
+	run();
+	const Object *m = fx.marker(*newer);
+	REQUIRE(m != nullptr);
+	CHECK(m->getPosition()->x == enemy->getPosition()->x);
+	CHECK(m->getPosition()->y == enemy->getPosition()->y);
+	CHECK_FALSE(fx.power(*newer)->isReady());
+	CHECK(fx.logic->scriptEngine().stats().unportedActions.empty());
+}
+
+TEST_CASE("LOCAL-81 *_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT: the enemy filter's player layers (RW 0x6610E2 -> RW 0x6A8695(index, 4 | 1, false)) skip "
+		  "an enemy whose player's default team is not an enemy, though its own team is; a team with overrides (layer -1) is always walked")
+{
+	NearEnemyFx fx;
+	// Alice sees Bob's default team as NEUTRAL, yet two of his other teams as ENEMIES (Alice's team overrides, RW 0x6ADBEB)
+	TeamPrototype *raidProto = fx.teams.initTeam("teamNERaid", fx.p1, false);
+	TeamPrototype *flaggedProto = fx.teams.initTeam("teamNEFlagged", fx.p1, false);
+	REQUIRE(raidProto != nullptr);
+	REQUIRE(flaggedProto != nullptr);
+	Team *raid = fx.teams.createTeam(raidProto, true);
+	Team *flagged = fx.teams.createTeam(flaggedProto, true);
+	REQUIRE(raid != nullptr);
+	REQUIRE(flagged != nullptr);
+	fx.p0->setPlayerRelationship(fx.p1, NEUTRAL);
+	fx.p0->setTeamRelationship(raid, ENEMIES);
+	fx.p0->setTeamRelationship(flagged, ENEMIES);
+	flagged->setPlayerRelationship(fx.p0, NEUTRAL); // an override of its own: its objects sit on layer -1 (RW 0x68EE53)
+	REQUIRE(fx.p0->getRelationship(fx.p1->getDefaultTeam()) == NEUTRAL);
+
+	Object *hero = fx.spawn("NEHero", fx.p0->getDefaultTeam(), 100.0f, 100.0f);
+	hero->setName("Caster");
+	Object *nearRaid = fx.spawn("NESoldier", raid, 100.0f, 150.0f);      // an enemy by its team, on Bob's layer: skipped
+	Object *farFlagged = fx.spawn("NESoldier", flagged, 100.0f, 400.0f); // an enemy on layer -1: the one found
+	REQUIRE(fx.logic->partition().layerOf(*nearRaid) == fx.p1->getPlayerIndex());
+	REQUIRE(fx.logic->partition().layerOf(*farFlagged) == -1);
+	fx.execAction(act("NAMED_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT", { sp(14, "Caster"), sp(42, "Command_NEOcl") }));
+	const Object *m = fx.marker(*hero);
+	REQUIRE(m != nullptr);
+	CHECK(m->getPosition()->x == farFlagged->getPosition()->x);
+	CHECK(m->getPosition()->y == farFlagged->getPosition()->y);
+
+	// the team form: the same filter, from the team's player
+	TeamPrototype *castersProto = fx.teams.initTeam("teamNECasters", fx.p0, false);
+	REQUIRE(castersProto != nullptr);
+	Team *casters = fx.teams.createTeam(castersProto, true);
+	REQUIRE(casters != nullptr);
+	Object *teamHero = fx.spawn("NEHero", casters, 100.0f, 110.0f);
+	fx.execAction(act("TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT", { sp(3, "Alice/" + casters->getName()), sp(42, "Command_NEOcl") }));
+	const Object *tm = fx.marker(*teamHero);
+	REQUIRE(tm != nullptr);
+	CHECK(tm->getPosition()->x == farFlagged->getPosition()->x);
+	CHECK(tm->getPosition()->y == farFlagged->getPosition()->y);
 	CHECK(fx.logic->scriptEngine().stats().unportedActions.empty());
 }

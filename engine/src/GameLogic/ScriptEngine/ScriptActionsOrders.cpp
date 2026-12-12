@@ -447,8 +447,43 @@ bool objectCanUseCommandButton(const Object &o, const CommandButton &b)
 	return false;
 }
 
+// the enemy filter of the nearest enemy search (vtable 0xC1676C, flags 4, match true: + 0x10 = 4, + 0xC = 1): allow RW 0x66110A, `relTo`'s relationship
+// to the candidate's team (Object + 0x31C, RW 0x6ADBEB) is ENEMIES; its player layers RW 0x6610E2 -> RW 0x6A8695(relTo's index, 4 | 1, false): relTo's own
+// layer (flag 1) and each other player's (RW 0x6A844E, index order) whose default team (Player + 0x30C) relTo sees as ENEMIES (RW 0x6ADBEB). A candidate
+// of a player outside the mask is never read unless its team has relationship overrides (layer -1, always walked; RW 0x68EE53). INFERENCE: a null relTo
+// crashes retail (RW 0x6610E8 reads Player + 0x54); the port allows nothing and walks only layer -1
+class NearestEnemyFilter : public PartitionFilter
+{
+public:
+	NearestEnemyFilter(const PlayerList &players, const Player *relTo)
+		: m_relTo(relTo)
+	{
+		if (!relTo)
+		{
+			return;
+		}
+		const int self = relTo->getPlayerIndex();
+		m_mask = self >= 0 && self < 32 ? 1u << self : 0u;
+		for (int i = 0; i < players.getPlayerCount(); ++i)
+		{
+			const Player *q = players.getNthPlayer(i);
+			const int k = q ? q->getPlayerIndex() : -1;
+			if (q && q != relTo && k >= 0 && k < 32 && relTo->getRelationship(q->getDefaultTeam()) == ENEMIES)
+			{
+				m_mask |= 1u << k;
+			}
+		}
+	}
+	bool allow(Object &c) override { return m_relTo && m_relTo->getRelationship(c.getTeam()) == ENEMIES; }
+	std::uint32_t playerLayerMask() const override { return m_mask; }
+
+private:
+	const Player *m_relTo;
+	std::uint32_t m_mask = 0;
+};
+
 // the target search of NAMED_ / TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT (RW 0x7BE3FA .. 0x7BE54E, RW 0x7C1C25 .. 0x7C1D78): the closest object
-// (RW 0xA39090: 1000000.0f from RW 0xBDCDC0, FROM_CENTER_2D) that is an enemy of `relTo` (vtable 0xC1676C -> RW 0x66110A, mask 4: ENEMIES), for a button
+// (RW 0xA39090: 1000000.0f from RW 0xBDCDC0, FROM_CENTER_2D) that is an enemy of `relTo` on the filter's player layers (NearestEnemyFilter), for a button
 // without NEED_TARGET_POS also a valid target of `validSource` (vtable 0xC36084 -> RW 0x6611FD -> RW 0x75CF21 with CMD_FROM_SCRIPT), none of INERT,
 // UNATTACKABLE and NOT_AUTOACQUIRABLE (KindOf 89 / 54 / 130 set at ebp-0x55 / -0x5A / -0x50, RW 0x445139 with the mask as must-be-clear) and on the
 // same map as `mapRef` (vtable 0xC0F374 -> RW 0x660E93). The filters in retail's order (RW 0xA394C0 appends); no stealth, shroud or alive test
@@ -461,11 +496,10 @@ Object *nearestEnemyForButton(GameLogic &logic, const Coord3D &from, Player *rel
 	{
 		throw std::logic_error("RW 0x7BE3FF: a KindOf of the nearest enemy search is unknown");
 	}
-	auto isEnemy = [relTo](Object &c) { return relTo && relTo->getRelationship(c.getTeam()) == ENEMIES; };
 	auto allowedKind = [](Object &c) { return !c.isKindOf((unsigned)kInert) && !c.isKindOf((unsigned)kUnattackable) && !c.isKindOf((unsigned)kNotAutoAcquirable); };
 	auto sameMap = [&mapRef](Object &c) { return mapRef.isOffMap() == c.isOffMap(); };
 	auto validTarget = [&validSource, &b](Object &c) { return ActionManager::canUseCommandButtonAtObject(validSource, b, c, CMD_FROM_SCRIPT); };
-	PartitionFilterFn<decltype(isEnemy)> fEnemy(isEnemy);
+	NearestEnemyFilter fEnemy(logic.players(), relTo);
 	PartitionFilterFn<decltype(allowedKind)> fKind(allowedKind);
 	PartitionFilterFn<decltype(sameMap)> fSameMap(sameMap);
 	PartitionFilterFn<decltype(validTarget)> fValid(validTarget);
@@ -1214,8 +1248,13 @@ bool ScriptActions::executeOrderAction(ScriptEngine &engine, const ScriptActionR
 		{
 			return true;
 		}
-		const std::vector<Object *> members = teamAIGroup(*t); // RW 0x70042A / RW 0x7A3D3D
-		// the source: with a power (+ 0x44), the first member with a module for the template whose final override has the id of the button power's final
+		// TheAI's new group (RW 0x70042A) filled by RW 0x7A3D3D from the team's member list head (RW 0x66362D: Team + 0x38, the NEWEST member, Object
+		// ::prependToTeamMemberList RW 0x68AD89; next RW 0x6632C9 -> RW 0x8D3349, Object + 0x348), each appended before the list's sentinel (RW 0x770917 ->
+		// RW 0x60011F -> RW 0x5FFFBF): the group is newest first, and the source searches (RW 0x76FDCF / 0x76FE16), the centre (RW 0x76EDA7) and the casts
+		// (RW 0x76FA2A / 0x76FA59) walk it forward. teamAIGroup keeps the port's insertion order (oldest first), so its reverse
+		const std::vector<Object *> oldestFirst = teamAIGroup(*t);
+		const std::vector<Object *> members(oldestFirst.rbegin(), oldestFirst.rend());
+		// the source: with a power (+ 0x44), the first member (newest first) with a module for the template whose final override has the id of the button power's final
 		// override (RW 0x688D3C + 0x14 -> RW 0x76FDCF -> TheSpecialPowerStore RW 0x7B1B05, which compares each entry's final override id); no readiness or
 		// disabled test. Without one, the first member whose command set holds any button of the same command (RW 0x76FE16: 33 slots, + 0x14 compared)
 		Object *source = nullptr;
