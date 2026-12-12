@@ -18,21 +18,21 @@ A row's class is the provenance of what exists. A ported feature with a player-v
 
 ## Summary
 
-**351 features** across 16 areas.
+**352 features** across 16 areas.
 
 | Class | Features | Share |
 |---|---:|---:|
-| RotWK 1:1 | 251 | 72% |
+| RotWK 1:1 | 252 | 72% |
 | BFME2 1:1 | 1 | 0% |
 | Generals/ZH | 14 | 4% |
 | best guess | 33 | 9% |
 | missing | 52 | 15% |
 
-Completeness: full 70, partial 230, stub 8, none 43. Confidence: high 192, medium 148, low 11.
+Completeness: full 70, partial 231, stub 8, none 43. Confidence: high 193, medium 148, low 11.
 
 What the numbers say:
 
-- **Where we have code, it is almost all RotWK 1:1.** 251 of the 299 implemented features port the RotWK binary. Only 1 feature is a straight BFME2 decomp port; the decomp is used as a cross-check next to RW addresses, not as the source. The 14 Zero Hour features are where BFME kept ZH's design and nobody has yet checked the RotWK binary: terrain height and rendering, the audio engine core and music, the cinematic camera, text and fonts, the lockstep frame model, the LAN lobby, the logic CRC exchange and archive reading. Most RotWK rows are `partial`: the core is ported, details are open stops.
+- **Where we have code, it is almost all RotWK 1:1.** 252 of the 300 implemented features port the RotWK binary. Only 1 feature is a straight BFME2 decomp port; the decomp is used as a cross-check next to RW addresses, not as the source. The 14 Zero Hour features are where BFME kept ZH's design and nobody has yet checked the RotWK binary: terrain height and rendering, the audio engine core and music, the cinematic camera, text and fonts, the lockstep frame model, the LAN lobby, the logic CRC exchange and archive reading. Most RotWK rows are `partial`: the core is ported, details are open stops.
 - **33 best-guess features.** Most are OpenBFME-original by design (our online service, relay, rejoin, UDP transport, own save and replay formats including the War of the Ring save, online Create-a-Hero, install verification, presentation options); retail had nothing to port there. The ones that matter for faithfulness: unit collision (S-780), the announcer's timing and selection (S-247), volume shadows as Godot shadow maps, group casting of powers, script AI orders without an AI state (S-1186), military captions and the under-attack notifications.
 - **52 missing features.** Castle sieges and the War of the Ring are on main now (lanes WALL-1/2, SIEGE-1, WOTR2); what is left is a tail: the computer player's wall builder and remaining tactics, object sounds and model-condition sound loops, decal shadows and effect draws, OCL details, a few hero and horde modules, and retail interop (wire format, CRC, retail replays and saves).
 - **Module classes** (the INI building blocks retail data uses; [`module-coverage.md`](module-coverage.md), registry on main at be270dc1): 188 of 245 ported, 2 run as the plain base AI, 1 parsed only, 54 missing. The 54 missing classes are used by 583 object templates (2% of module uses).
@@ -41,7 +41,7 @@ What the numbers say:
 
 | Area | RotWK 1:1 | BFME2 1:1 | Generals/ZH | best guess | missing | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| Combat | 26 |  |  |  | 5 | 31 |
+| Combat | 27 |  |  |  | 5 | 32 |
 | Movement/pathing | 24 |  | 1 | 2 | 4 | 31 |
 | AI | 28 |  |  |  | 5 | 33 |
 | Economy | 17 |  |  |  |  | 17 |
