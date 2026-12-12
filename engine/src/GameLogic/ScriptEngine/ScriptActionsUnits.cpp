@@ -39,6 +39,10 @@
 //     TEAM_GIVE_EXPERIENCE_LEVEL (355) RW 0x7CE63D -> RW 0x7C5006: the team, the level as above; every member applyLevel(level, feedback 1, setBase 0)
 //     (callback RW 0x688DD5), then every member resetBaseToRank (RW 0x688E54). The team callbacks read Object + 0x26C unchecked (every retail object
 //     has a tracker, RW 0x69A606); the port skips an object without one.
+//     Both team passes walk RW 0x7A0626's order: the iterator RW 0x66362D starts at Team + 0x38 and RW 0x6632C9 steps through the member's next link
+//     (RW 0x8D3349: Object + 0x348); Object::prependToTeamMemberList (RW 0x68AD89) links each new member at the head, so the newest member comes first
+//     (here: Team::getLastMember, then friend_teamPrev). The order matters: every level a member reaches is queued for the delayed grant (RW 0x8215C2),
+//     and that queue is saved and hashed in order.
 //   * TEAM_UPGRADE (team, upgrade) RW 0x7C2BB6 -> RW 0x7A03E8: every member: no contain -> giveUpgrade (RW 0x69388B); else the contain's vslot 0xB8.
 //   * COUNTER_MATH_COUNTER RW 0x7C33E5 / COUNTER_MATH_VALUE RW 0x7C3465: counter (get or create) = counter op (the other counter found, else 0 / the
 //     value), op 0 +, 1 -, 2 *, 3 / (anything else: unchanged).
@@ -855,7 +859,18 @@ bool ScriptActions::executeUnitAction(ScriptEngine &engine, const ScriptActionRe
 	{
 		const float xp = (float)param(a, 1).intValue; // cvtsi2ss
 		const bool team = name[0] == 'T';
-		const std::vector<Object *> objs = unitOrTeam(engine, param(a, 0).stringValue, team);
+		std::vector<Object *> objs; // the unit, or the team's members in RW 0x7A0626's order (the newest first, see the header)
+		if (!team)
+		{
+			objs = unitOrTeam(engine, param(a, 0).stringValue, false);
+		}
+		else if (Team *t = ScriptConditions::team(engine, param(a, 0).stringValue))
+		{
+			for (Object *o = t->getLastMember(); o; o = o->friend_teamPrev())
+			{
+				objs.push_back(o);
+			}
+		}
 		for (Object *o : objs)
 		{
 			if (ExperienceTracker *t = o->getExperienceTracker())
@@ -865,7 +880,7 @@ bool ScriptActions::executeUnitAction(ScriptEngine &engine, const ScriptActionRe
 		}
 		if (team)
 		{
-			for (Object *o : objs) // the second pass RW 0x688E54
+			for (Object *o : objs) // the second pass RW 0x688E54, the same order
 			{
 				if (ExperienceTracker *t = o->getExperienceTracker())
 				{
@@ -878,7 +893,18 @@ bool ScriptActions::executeUnitAction(ScriptEngine &engine, const ScriptActionRe
 	if (name == "UNIT_GIVE_EXPERIENCE_LEVEL" || name == "TEAM_GIVE_EXPERIENCE_LEVEL")
 	{
 		const bool team = name[0] == 'T';
-		const std::vector<Object *> objs = unitOrTeam(engine, param(a, 0).stringValue, team);
+		std::vector<Object *> objs; // the unit, or the team's members in RW 0x7A0626's order (the newest first, see the header)
+		if (!team)
+		{
+			objs = unitOrTeam(engine, param(a, 0).stringValue, false);
+		}
+		else if (Team *t = ScriptConditions::team(engine, param(a, 0).stringValue))
+		{
+			for (Object *o = t->getLastMember(); o; o = o->friend_teamPrev())
+			{
+				objs.push_back(o);
+			}
+		}
 		if (objs.empty() && !team)
 		{
 			return true; // RW 0x7C507E: the unit first, then the level
@@ -905,7 +931,7 @@ bool ScriptActions::executeUnitAction(ScriptEngine &engine, const ScriptActionRe
 		}
 		if (team)
 		{
-			for (Object *o : objs) // RW 0x688E54
+			for (Object *o : objs) // the second pass RW 0x688E54, the same order
 			{
 				if (ExperienceTracker *t = o->getExperienceTracker())
 				{
