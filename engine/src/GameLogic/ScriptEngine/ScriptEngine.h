@@ -398,7 +398,9 @@ public:
 	const std::vector<TriggeredSpecialPower> &triggeredSpecialPowers(int playerIndex) const { return m_triggeredSpecialPowers[(size_t)playerIndex]; }
 	// NAMED_SET_TOPPLE_DIRECTION's points, RW ScriptEngine + 0x1A598: a list of { CRC_String(a unit name) (RW 0x7ED86B), a point }. Only the constructor
 	// and the destructor touch the list besides these three (RW 0x608031, 0x6099C2, 0x609F5E): retail neither resets, saves nor checksums it, so it lasts
-	// as long as the script engine, across games, and a loaded game starts with whatever the session holds. The port keeps that
+	// as long as the script engine, across games. The port keeps the lifetime (reset leaves it), but saves and hashes it (OpenBFME's own, review of
+	// PR #553: obfme:ScriptEngine version 10 and ScriptEngine::crc, once it has an entry): a loaded game takes the snapshot's list, so a game resumed in a
+	// fresh process falls the same way as the uninterrupted one (SAVES.md section 6); retail's loaded game kept whatever its session held
 	struct ToppleDirection
 	{
 		std::uint32_t nameCrc = 0;
@@ -561,7 +563,7 @@ private:
 	std::vector<AudioTimer> m_audioTimers;                  ///< lane SCRIPT-3: RW + 0x1A35C
 	std::array<std::vector<TriggeredSpecialPower>, kSpecialPowerListPlayers> m_triggeredSpecialPowers; ///< lane BACKLOG4: RW + 0x1A368
 	std::array<std::vector<TriggeredSpecialPower>, kSpecialPowerListPlayers> m_completedUpgrades;      ///< lane MODCOMPAT-AI: RW + 0x1A458
-	std::vector<ToppleDirection> m_toppleDirections;                                                   ///< RW + 0x1A598 (not reset, saved or hashed)
+	std::vector<ToppleDirection> m_toppleDirections;                                                   ///< RW + 0x1A598 (not reset; saved v10 and hashed)
 	std::array<std::map<std::uint32_t, std::int32_t>, kSpecialPowerListPlayers> m_objectCounts;        ///< LOCAL-94: RW + 0x1A264
 	std::map<std::uint32_t, Coord3D> m_lastEvaEventPositions;                                          ///< LOCAL-94: logic-side EVA event positions (hashed & saved)
 	std::uint32_t m_conditionTeam = 0; ///< lane SCRIPT-3: RW + 0x1A218 while a sequential action runs (the record's team): "<This Team>" (not state)

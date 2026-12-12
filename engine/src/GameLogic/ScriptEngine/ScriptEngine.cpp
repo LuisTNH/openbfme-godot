@@ -2370,6 +2370,20 @@ void ScriptEngine::crc(StateHasher &h) const
 			h.addFloat(kv.second.z);
 		}
 	}
+	// NAMED_SET_TOPPLE_DIRECTION's points (RW + 0x1A598; saved in obfme:ScriptEngine version 10): hashed once the list has an entry (the earlier hashes
+	// are unchanged). Retail checksums none of it; a later fall reads it, so a continuation has to (SAVES.md section 6)
+	if (!m_toppleDirections.empty())
+	{
+		h.addU32(0x1A598u);
+		h.addU32((std::uint32_t)m_toppleDirections.size());
+		for (const ToppleDirection &e : m_toppleDirections)
+		{
+			h.addU32(e.nameCrc);
+			h.addFloat(e.point.x);
+			h.addFloat(e.point.y);
+			h.addFloat(e.point.z);
+		}
+	}
 }
 
 // RW 0x7BC3A0 (MAP_REVEAL_AT_WAYPOINT) / 0x7C0BCF (MAP_REVEAL_IN_TRIGGER): look, then unlook at once. RW 0x7BD4C1 / 0x7BD4F3 (the permanent
