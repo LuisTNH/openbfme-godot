@@ -872,7 +872,11 @@ public:
 	{
 		return m_game.publishedObjectivesOpen();
 	}
-	// HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS (S-7790): as published by the main thread for these frames
+	// PLAYER_ISSUED_FORMATION_ORDER (S-7791) and HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS (S-7790): as published by the main thread for these frames
+	bool formationOrderIssued() override
+	{
+		return m_game.publishedFormationOrderIssued();
+	}
 	bool evaEventPlayedFrame(const std::string &name, UnsignedInt &frame) override
 	{
 		return m_game.publishedEvaPlayedFrame(name, frame);

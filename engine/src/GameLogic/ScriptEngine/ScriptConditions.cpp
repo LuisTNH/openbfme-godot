@@ -136,6 +136,7 @@ enum ConditionType
 	SKIRMISH_PLAYER_HAS_UNITS_IN_AREA = 96,
 	SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED = 93,
 	HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS = 186,
+	PLAYER_ISSUED_FORMATION_ORDER = 194,
 	PLAYER_ACQUIRED_SCIENCE = 100,
 	PLAYER_CAN_PURCHASE_SCIENCE = 102,
 	PLAYER_LOST_OBJECT_TYPE = 104,
@@ -2018,6 +2019,21 @@ bool ScriptConditions::evaluate(ScriptEngine &engine, const ScriptCondition &c)
 		}
 		float distance = 0.0f;
 		return host->cameraScrollDistance(distance) && param(c, 0).realValue < distance;
+	}
+	case PLAYER_ISSUED_FORMATION_ORDER:
+	{
+		// RW 0x7EC620 (jump table 0x7ED414 + (194 - 5) * 4; RW 0x7E4A97 is the same two lines): `mov eax, [0xDE8C0C]; mov al, [eax + 0x34]`, no
+		// parameter, no player: TheFormationAssistant's flag that the local client sent a formation move this game (set at RW 0x69E6EC after it appends
+		// MSG_DO_MOVETO_FORMATION, cleared by the constructor RW 0x83134A and the subsystem's reset, vslot 9 RW 0x83106E; not saved). The port reads
+		// the HUD's flag through the script host (InGameUI::formationOrderIssued). Retail tests no game mode; its one use is the advanced tutorial. As for
+		// CAMERA_SCROLL_DISTANCE the port answers false in a multiplayer game, and false with no client (S-7791)
+		const EconomyContext &context = logic.economy().context();
+		ScriptEngineHost *host = engine.host();
+		if (!host || context.gameMode == EconomyContext::MODE_LAN || context.gameMode == EconomyContext::MODE_INTERNET || context.multiplayerSession)
+		{
+			return false;
+		}
+		return host->formationOrderIssued();
 	}
 	case HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS:
 	{

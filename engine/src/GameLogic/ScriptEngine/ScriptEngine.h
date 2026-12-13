@@ -108,6 +108,9 @@ public:
 		return false;
 	}
 	virtual bool objectivesScreenOpen() { return false; }
+	// PLAYER_ISSUED_FORMATION_ORDER (stop S-7791): TheFormationAssistant + 0x34 (RW 0xDE8C0C), set by the local client when it sends a formation move
+	// (RW 0x69E6EC) and cleared by the subsystem's reset (vslot 9, RW 0x83106E). False here: no local client
+	virtual bool formationOrderIssued() { return false; }
 	// HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS (stop S-7790): TheEva's record of the event `name` (RW 0xDE3670 -> RW 0x5DDEA2 by name, RW 0x5DCD4F the
 	// status): true with the logic frame it last played at (status + 0x30), false when the event is unknown or has not played. False here: no Eva
 	virtual bool evaEventPlayedFrame(const std::string &name, UnsignedInt &frame)
@@ -125,6 +128,7 @@ public:
 	virtual ~ScriptLocalView() = default;
 	virtual float cameraScrollDistance() const = 0; ///< the camera's scroll total since its last reset (W3DView + 0x24F4)
 	virtual bool objectivesScreenOpen() const = 0; ///< the objectives screen is up (RW 0xDE9EA8 not null)
+	virtual bool formationOrderIssued() const { return false; } ///< the client sent a formation move this game (TheFormationAssistant + 0x34)
 };
 
 // One client-facing script action (camera, UI, audio, input ...): executed in the logic frame, applied by the client (stop S-1182). Never read

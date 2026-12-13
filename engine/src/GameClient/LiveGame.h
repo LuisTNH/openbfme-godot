@@ -98,6 +98,7 @@ public:
 		const ScriptLocalView *v = m_scriptLocalView;
 		m_viewScroll.store(v ? v->cameraScrollDistance() : 0.0f, std::memory_order_relaxed);
 		m_viewObjectivesOpen.store(v && v->objectivesScreenOpen(), std::memory_order_relaxed);
+		m_viewFormationIssued.store(v && v->formationOrderIssued(), std::memory_order_relaxed);
 		m_viewPresent.store(v != nullptr, std::memory_order_release);
 		publishEvaPlayedFrames();
 	}
@@ -109,6 +110,7 @@ public:
 		return present;
 	}
 	bool publishedObjectivesOpen() const { return m_viewPresent.load(std::memory_order_acquire) && m_viewObjectivesOpen.load(std::memory_order_relaxed); }
+	bool publishedFormationOrderIssued() const { return m_viewPresent.load(std::memory_order_acquire) && m_viewFormationIssued.load(std::memory_order_relaxed); }
 	// HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS (S-7790): TheEva's played events (name -> the logic frame it last played at) as publishEvaPlayedFrames copied
 	// them on the main thread (the Eva belongs to the audio owner); false: no Eva, or the event has not played
 	bool publishedEvaPlayedFrame(const std::string &name, UnsignedInt &frame) const;
@@ -446,6 +448,7 @@ private:
 	std::atomic<bool> m_viewPresent{ false };            // lane BFME2CAMP1 (review): the view's answers as published for the logic
 	std::atomic<bool> m_viewObjectivesOpen{ false };
 	std::atomic<float> m_viewScroll{ 0.0f };
+	std::atomic<bool> m_viewFormationIssued{ false }; // PLAYER_ISSUED_FORMATION_ORDER (S-7791)
 	mutable std::mutex m_evaPlayedMutex;              // S-7790: the copy of TheEva's played events the logic reads
 	std::map<std::string, UnsignedInt> m_evaPlayed;
 	const void *m_evaPlayedSource = nullptr;          // the Eva and its played-record version the copy was taken from (copied again when either changes)

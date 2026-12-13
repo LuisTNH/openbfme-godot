@@ -105,6 +105,11 @@ public:
 	bool isInAttackMoveToMode() const { return m_attackMoveTo; }
 	void setAttackMoveToMode(bool on) { m_attackMoveTo = on; }
 	void clearAttackMoveToMode() { m_attackMoveTo = false; }
+	// PLAYER_ISSUED_FORMATION_ORDER's flag. RotWK keeps it on TheFormationAssistant (+ 0x34, RW 0xDE8C0C): RW 0x69E5BB sets it right after it appends the
+	// formation move (MSG_DO_MOVETO_FORMATION, 0x464) to the stream (RW 0x69E6EC); the constructor (RW 0x83134A) and the subsystem's reset (vslot 9,
+	// RW 0x83106E) clear it; it is not saved. Here it lives as long as the HUD's InGameUI (one game), see FormationPlacement::commit
+	bool formationOrderIssued() const { return m_formationOrderIssued; }
+	void noteFormationOrderIssued() { m_formationOrderIssued = true; }
 	// the "prefer selection" key (shift): selections add to the group
 	bool isInPreferSelectionMode() const { return m_preferSelection; }
 	void setPreferSelectionMode(bool on) { m_preferSelection = on; }
@@ -335,6 +340,7 @@ private:
 	std::vector<ObjectID> m_selected;
 	const CommandButton *m_guiCommand = nullptr;
 	bool m_forceAttack = false, m_forceMove = false, m_waypoint = false, m_attackMoveTo = false, m_preferSelection = false;
+	bool m_formationOrderIssued = false; ///< TheFormationAssistant + 0x34 (formationOrderIssued)
 	std::function<void()> m_radiusCursorNone;
 	std::vector<std::string> *m_stepLog = nullptr;
 	void noteStep(const char *step)

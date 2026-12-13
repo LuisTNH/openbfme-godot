@@ -606,6 +606,7 @@ void FormationPlacement::commit()
 			order.appendReal(ui.formationAngle);
 			order.appendInteger(ui.formationType);
 			order.appendBoolean(guiAttackMove || ui.isInAttackMoveToMode());
+			ui.noteFormationOrderIssued(); // RW 0x69E6EC: TheFormationAssistant + 0x34 = 1 after the formation move is appended (not the firing arc's)
 		}
 	}
 	ui.formationActive = false;
