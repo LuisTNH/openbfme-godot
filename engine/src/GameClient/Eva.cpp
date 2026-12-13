@@ -26,6 +26,8 @@ void Eva::reset()
 	m_pending.clear();
 	m_lastPlayed.assign(m_ini.eva.recordCount(false), -1.0);
 	m_lastReported.assign(m_ini.eva.recordCount(false), -1.0);
+	m_playedFrame.assign(m_ini.eva.recordCount(false), std::make_pair(false, (std::uint32_t)0)); // RW 0x5DC49A: + 0x22 false, + 0x30 0
+	++m_playedVersion;
 	m_speech = 0;
 	m_jumpTo.clear();
 	m_jumpIndex = 0;
@@ -213,6 +215,13 @@ void Eva::update(double nowMs)
 		m_lastPlayedPos.resize(m_lastPlayed.size());
 	}
 	m_lastPlayedPos[(size_t)chosen.index] = std::make_pair(chosen.hasPosition, chosen.position);
+	// RW 0x5DCF46 .. 0x5DCF52 (RW 0x5DCF17, called at RW 0x5DD748 for the event picked, before its side's sound is looked up): played, at the logic frame
+	if (m_playedFrame.size() < m_lastPlayed.size())
+	{
+		m_playedFrame.resize(m_lastPlayed.size(), std::make_pair(false, (std::uint32_t)0));
+	}
+	m_playedFrame[(size_t)chosen.index] = std::make_pair(true, m_logicFrame);
+	++m_playedVersion;
 	blockOthers(rec, nowMs);
 	const EvaSideSound *side = nullptr;
 	for (const EvaSideSound &s : rec.sideSounds)
@@ -258,6 +267,37 @@ bool Eva::lastPlayedPosition(int index, Coord3D *position) const
 	}
 	*position = m_lastPlayedPos[(size_t)index].second;
 	return true;
+}
+
+bool Eva::lastPlayedFrame(int index, std::uint32_t *frame) const
+{
+	*frame = 0; // RW 0x5DCD53
+	// RW 0x5DCD5B .. 0x5DCD97: -1, a negative index or one past the status list; the status list as long as the event list (one record per event
+	// here: an index the list has not grown to yet never played)
+	if (index < 0 || (size_t)index >= m_playedFrame.size())
+	{
+		return false;
+	}
+	const std::pair<bool, std::uint32_t> &status = m_playedFrame[(size_t)index];
+	if (!status.first)
+	{
+		return false; // RW 0x5DCDA1: + 0x22
+	}
+	*frame = status.second; // RW 0x5DCDA7: + 0x30
+	return true;
+}
+
+void Eva::playedFrames(std::map<std::string, std::uint32_t> &out) const
+{
+	out.clear();
+	for (size_t i = 0; i < m_playedFrame.size(); ++i)
+	{
+		const EvaEventRecord *r = m_playedFrame[i].first ? m_ini.eva.record((int)i, false) : nullptr;
+		if (r)
+		{
+			out[r->name] = m_playedFrame[i].second;
+		}
+	}
 }
 
 bool Eva::playedRecently(int index, double withinMs, double nowMs) const

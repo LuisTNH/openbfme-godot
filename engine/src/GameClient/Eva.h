@@ -23,6 +23,8 @@
 #include "Common/Audio/AudioIni.h"
 #include "Common/Audio/GameAudio.h"
 
+#include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -53,6 +55,17 @@ public:
 	bool playedRecently(int index, double withinMs, double nowMs) const;
 	// where `index` last played (false: never played, or it had no position)
 	bool lastPlayedPosition(int index, Coord3D *position) const;
+	// The logic frame Eva stamps an event with when it plays (retail reads TheGameLogic's frame there, RW 0x5DCF4A); the owner of the live game sets it
+	// before Eva's update (LiveGameAudio::update)
+	void setLogicFrame(std::uint32_t frame) { m_logicFrame = frame; }
+	// RW 0x5DCD4F (HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS): `*frame` = 0, then false for -1, a negative index or one past the per-event status list
+	// (+ 0x5C, 0x34 bytes each; it must be as long as the event list + 0x1C, 0x30 each) and for an event whose status says it never played (+ 0x22);
+	// else `*frame` = the logic frame it last played at (+ 0x30) and true. Only a play writes them (RW 0x5DCF17 from RW 0x5DD748, when the event is
+	// picked from the queue): an event another one blocks (RW 0x5DCC2E) gets its timers reset, not this record, unlike playedRecently above
+	bool lastPlayedFrame(int index, std::uint32_t *frame) const;
+	// every played event by name with that frame, and a counter that changes whenever the record does (the live game copies it for the logic)
+	void playedFrames(std::map<std::string, std::uint32_t> &out) const;
+	std::uint64_t playedVersion() const { return m_playedVersion; }
 	int findEvent(const std::string &name) const { return m_ini.eva.findIndex(name, false); }
 	// RW 0x5DCC88 (BFME2 decomp Eva::isEventBlockedByTimeout, Eva.cpp:522): an unknown event counts as blocked; RW's status timer is not decoded (S-247):
 	// INFERENCE, blocked = a report now would be dropped as identical (it played, or another event blocked it, within its TimeBetweenEventsMS)
@@ -95,6 +108,9 @@ private:
 	std::vector<double> m_lastPlayed;   ///< per event index; negative = never
 	std::vector<double> m_lastReported; ///< per event index; negative = never
 	std::vector<std::pair<bool, Coord3D>> m_lastPlayedPos; ///< per event index: the position it last played at
+	std::vector<std::pair<bool, std::uint32_t>> m_playedFrame; ///< per event index: status + 0x22 (played) and + 0x30 (the logic frame), RW 0x5DCF46
+	std::uint32_t m_logicFrame = 0;
+	std::uint64_t m_playedVersion = 0;
 	AudioHandle m_speech = 0;
 	std::vector<JumpTo> m_jumpTo;
 	size_t m_jumpIndex = 0;

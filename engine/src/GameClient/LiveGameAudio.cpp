@@ -809,6 +809,10 @@ void LiveGameAudio::update()
 	m_stats.evaDamaged = m_game.drawables().evaDamageStats().picked; // lane EVADAMAGE-1
 	GameLogic &logic = m_game.logic();
 	m_audio.setLogFrame(logic.getFrame());
+	if (Eva *eva = AudioApi::currentEva())
+	{
+		eva->setLogicFrame(logic.getFrame()); // the frame TheEva stamps a play with (RW 0x5DCF4A reads TheGameLogic's)
+	}
 	AudioApi::updateWeaponFireSounds(logic.getFrame()); // the looping fire sounds whose FireSoundLoopTime ran out
 	if (logic.getFrame() != m_lgaFrame)
 	{
