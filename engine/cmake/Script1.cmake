@@ -38,4 +38,6 @@ set(OPENBFME_SCRIPT1_TESTS
     tests/test_script3_mission.cpp
     tests/test_script4.cpp
     tests/test_teamevents1.cpp
+    tests/test_small_conditions.cpp
+    tests/test_small_conditions_retail.cpp
 )
