@@ -134,6 +134,7 @@ enum ConditionType
 	MULTIPLAYER_ALLIED_DEFEAT = 45,
 	MULTIPLAYER_PLAYER_DEFEAT = 46,
 	SKIRMISH_PLAYER_HAS_UNITS_IN_AREA = 96,
+	SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED = 93,
 	PLAYER_ACQUIRED_SCIENCE = 100,
 	PLAYER_CAN_PURCHASE_SCIENCE = 102,
 	PLAYER_LOST_OBJECT_TYPE = 104,
@@ -1299,6 +1300,42 @@ bool ScriptConditions::evaluate(ScriptEngine &engine, const ScriptCondition &c)
 				{
 					return true;
 				}
+			}
+		}
+		return false;
+	}
+	case SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED:
+	{
+		// RW 0x7EC9FA (jump table 0x7ED414 + (93 - 5) * 4) -> RW 0x7E8168(player, comparison, count): the player mask (RW 0x75968D; empty: false) walked
+		// by RW 0x6A85EE. Per player the count starts at 0 (RW 0x7E81AE) and walks its team prototypes (Player + 0x34C), each prototype's teams (+ 0x334,
+		// the next one RW 0x895BF7) and each team's members (RW 0x66362D / 0x6632C9), with no alive or status test: a member whose contain (Object
+		// + 0x258) is garrisonable (contain vslot 0x10) and holds anything (vslot 0x114(0) = RW 0x865CE3: the contained count, interface + 0x38,
+		// `jbe`: unsigned > 0) counts one. The count is compared with the parameter by the op (RW 0x7E8240 .. 0x7E8297: 0 <, 1 <=, 2 ==, 3 >=, 4 >,
+		// 5 !=; any other op is false for that player); the first player for whom it holds answers true
+		for (Player *p : players(engine, param(c, 0).stringValue))
+		{
+			std::int32_t garrisoned = 0;
+			for (const auto &proto : logic.players().teams().prototypes())
+			{
+				if (proto->getControllingPlayer() != p)
+				{
+					continue;
+				}
+				for (Team *tm : proto->teams())
+				{
+					for (Object *o = tm->getFirstMember(); o; o = o->friend_teamNext())
+					{
+						ContainModuleInterface *contain = o->getContain();
+						if (contain && contain->isGarrisonable() && contain->getContainCount() > 0)
+						{
+							++garrisoned;
+						}
+					}
+				}
+			}
+			if (compare(param(c, 1).intValue, garrisoned, param(c, 2).intValue))
+			{
+				return true;
 			}
 		}
 		return false;
