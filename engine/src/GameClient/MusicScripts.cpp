@@ -16,6 +16,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object/Object.h"
 #include "GameLogic/ObjectTemplateInfo.h"
+#include "GameLogic/ScriptEngine/ScriptConditions.h"
 #include "GameLogic/ScriptEngine/Scripts.h"
 
 #include <algorithm>
@@ -480,7 +481,14 @@ bool MusicScripts::evaluateCondition(const ScriptCondition &c)
 				unported("condition", c.type, "(no Eva installed)");
 				return false;
 			}
-			return m_eva->playedRecently(m_eva->findEvent(param(p, 0).stringValue), (double)param(p, 1).realValue * 1000.0, m_audio.nowMs());
+			// RW 0x7E6017 (the map scripts' case, ScriptConditions.cpp): TheEva's record of the event's last play (RW 0x5DCD4F, logic frames) against
+			// ceil(5 * seconds) frames (ScriptConditions::evaPlayedWithin). An event another one blocked has not played here
+			std::uint32_t played = 0;
+			if (!m_eva->lastPlayedFrame(m_eva->findEvent(param(p, 0).stringValue), &played))
+			{
+				return false;
+			}
+			return ScriptConditions::evaPlayedWithin(played, m_frame, param(p, 1).realValue);
 		}
 		case C_IS_NUM_OF_UNITS_BELONGING_TO_PLAYER_NEAR_EVA_EVENT_LAST_PLAYED_LOCATION_COMPARISON_INT:
 		{

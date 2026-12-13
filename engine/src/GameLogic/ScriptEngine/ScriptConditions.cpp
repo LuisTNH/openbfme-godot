@@ -135,6 +135,7 @@ enum ConditionType
 	MULTIPLAYER_PLAYER_DEFEAT = 46,
 	SKIRMISH_PLAYER_HAS_UNITS_IN_AREA = 96,
 	SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED = 93,
+	HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS = 186,
 	PLAYER_ACQUIRED_SCIENCE = 100,
 	PLAYER_CAN_PURCHASE_SCIENCE = 102,
 	PLAYER_LOST_OBJECT_TYPE = 104,
@@ -864,6 +865,13 @@ bool ScriptConditions::pointInTrigger(const TriggerArea &t, float px, float py)
 		}
 	}
 	return inside;
+}
+
+bool ScriptConditions::evaPlayedWithin(std::uint32_t lastFrame, std::uint32_t now, float seconds)
+{
+	const double wide = SimMath::pc24MulW(5.0, (double)seconds); // fild [0xD9F608] (5), fmul dword [seconds]
+	const std::int32_t window = SimMath::fistp32((double)SimMath::fstpDword(SimMath::ceilD(wide)));
+	return (std::uint32_t)window >= now - lastFrame;
 }
 
 // ---- RW 0x7EB7CD --------------------------------------------------------------------------------------------------------------------------------
@@ -2010,6 +2018,26 @@ bool ScriptConditions::evaluate(ScriptEngine &engine, const ScriptCondition &c)
 		}
 		float distance = 0.0f;
 		return host->cameraScrollDistance(distance) && param(c, 0).realValue < distance;
+	}
+	case HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS:
+	{
+		// RW 0x7ED316 (jump table 0x7ED414 + (186 - 5) * 4) -> RW 0x7E6017(event name, seconds): the window in frames (evaPlayedWithin), the event by
+		// name in TheEva (RW 0xDE3670 -> RW 0x5DDEA2; -1: false), its record (RW 0x5DCD4F: false when it never played), then the frames since that
+		// play against the window. TheEva is the local client's announcer (what the local player hears); retail tests no game mode. The port reads the
+		// record the live game copied from its Eva (ScriptEngineHost::evaEventPlayedFrame), answers false in a multiplayer game (peers hear different
+		// events) and false with no Eva (S-7790)
+		const EconomyContext &context = logic.economy().context();
+		ScriptEngineHost *host = engine.host();
+		if (!host || context.gameMode == EconomyContext::MODE_LAN || context.gameMode == EconomyContext::MODE_INTERNET || context.multiplayerSession)
+		{
+			return false;
+		}
+		UnsignedInt played = 0;
+		if (!host->evaEventPlayedFrame(param(c, 0).stringValue, played))
+		{
+			return false;
+		}
+		return evaPlayedWithin(played, logic.getFrame(), param(c, 1).realValue);
 	}
 	case PLAYER_ALL_DESTROYED:
 	{

@@ -10,6 +10,8 @@
 #include "Common/SnapshotProbe.h"
 #include "GameLogic/TributeCommands.h"
 #include "GameClient/ScriptAudioLength.h"
+#include "Common/Audio/AudioEntryPoints.h"
+#include "GameClient/Eva.h"
 #include "GameLogic/AI/GarrisonCommands.h"
 #include "GameLogic/CastleCommands.h"
 #include "GameLogic/AI/WeaponCommands.h"
@@ -806,6 +808,38 @@ bool LiveGame::load(const Options &options, std::string *error)
 	return true;
 }
 
+// ---- S-7790: TheEva's played record for HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS ---------------------------------------------------------------
+
+void LiveGame::publishEvaPlayedFrames()
+{
+	// main thread (publishScriptLocalView): copy the record when the installed Eva or its version changed since the last copy
+	const Eva *eva = AudioApi::currentEva();
+	const std::uint64_t version = eva ? eva->playedVersion() : 0;
+	std::lock_guard<std::mutex> lock(m_evaPlayedMutex);
+	if (eva == m_evaPlayedSource && version == m_evaPlayedVersion)
+	{
+		return;
+	}
+	m_evaPlayedSource = eva;
+	m_evaPlayedVersion = version;
+	if (eva)
+	{
+		eva->playedFrames(m_evaPlayed);
+	}
+	else
+	{
+		m_evaPlayed.clear();
+	}
+}
+
+bool LiveGame::publishedEvaPlayedFrame(const std::string &name, UnsignedInt &frame) const
+{
+	std::lock_guard<std::mutex> lock(m_evaPlayedMutex);
+	const auto it = m_evaPlayed.find(name);
+	frame = it == m_evaPlayed.end() ? 0 : it->second;
+	return it != m_evaPlayed.end();
+}
+
 // ---- lane SCRIPT-1: the map script engine ---------------------------------------------------------------------------------------------------------
 
 namespace
@@ -837,6 +871,11 @@ public:
 	bool objectivesScreenOpen() override
 	{
 		return m_game.publishedObjectivesOpen();
+	}
+	// HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS (S-7790): as published by the main thread for these frames
+	bool evaEventPlayedFrame(const std::string &name, UnsignedInt &frame) override
+	{
+		return m_game.publishedEvaPlayedFrame(name, frame);
 	}
 	Object *createObject(const ThingTemplate &tt, Team &team, const Coord3D &pos, float angle) override
 	{

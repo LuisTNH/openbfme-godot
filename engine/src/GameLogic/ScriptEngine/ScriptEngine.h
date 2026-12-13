@@ -108,6 +108,14 @@ public:
 		return false;
 	}
 	virtual bool objectivesScreenOpen() { return false; }
+	// HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS (stop S-7790): TheEva's record of the event `name` (RW 0xDE3670 -> RW 0x5DDEA2 by name, RW 0x5DCD4F the
+	// status): true with the logic frame it last played at (status + 0x30), false when the event is unknown or has not played. False here: no Eva
+	virtual bool evaEventPlayedFrame(const std::string &name, UnsignedInt &frame)
+	{
+		(void)name;
+		frame = 0;
+		return false;
+	}
 };
 
 // lane BFME2CAMP1: what the local client's HUD tells the script host (GameClient/InGameHud registers itself with LiveGame)

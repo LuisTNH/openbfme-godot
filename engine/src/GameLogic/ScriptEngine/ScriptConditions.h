@@ -69,4 +69,8 @@ public:
 	// RW 0x7A0ECD: the mean position of EVERY member (dead ones too), each axis summed in member order, times 1 / n; false for an empty team (retail divides
 	// by zero there)
 	static bool teamCentreAllMembers(const Team &t, Coord3D &out);
+	// HAS_EVA_EVENT_PLAYED_IN_LAST_N_SECONDS's test once TheEva has a record of the event (RW 0x7E601C .. 0x7E6038, 0x7E6066 .. 0x7E6076): the window
+	// is fistp(float(ceil(5 * seconds))) frames (fild 5, fmul under PC24, fstp qword, the CRT ceil RW [0xBD0588], fstp dword, fistp), true when
+	// now - lastFrame <= that window, both unsigned (`cmp`, `sbb`, `inc`): a negative window is a huge one. The music scripts share it (MusicScripts.cpp)
+	static bool evaPlayedWithin(std::uint32_t lastFrame, std::uint32_t now, float seconds);
 };
