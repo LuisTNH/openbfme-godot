@@ -163,7 +163,8 @@ public:
 	// (TacticalCamera::scrollDistance, W3DView + 0x24F4) and the objectives screen above
 	float cameraScrollDistance() const override;
 	bool objectivesScreenOpen() const override { return m_objectivesScreenOpen; }
-	bool formationOrderIssued() const override { return m_input->ui().formationOrderIssued(); } // PLAYER_ISSUED_FORMATION_ORDER (S-7791)
+	// PLAYER_ISSUED_FORMATION_ORDER (S-7791); the constructor registers this view (and the game publishes it) before it creates the input
+	bool formationOrderIssued() const override { return m_input && m_input->ui().formationOrderIssued(); }
 	void flashPalantirButton(int slot, int seconds);
 	bool palantirObjectivesFlashing() const;
 	bool scriptMouseHidden() const { return m_input->ui().scriptMouseHidden(); } ///< DISABLE_INPUT's Mouse::setVisibility(false): the device shows no pointer
