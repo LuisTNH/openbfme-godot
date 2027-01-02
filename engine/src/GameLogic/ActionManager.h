@@ -97,6 +97,9 @@ enum EnterMessage
 };
 EnterMessage getEnterMessage(const Object &target, const std::vector<const Object *> &selection);
 
+// template + 0x642 (KeepSelectableWhenDead): its ruin can be selected and repaired
+bool keepsSelectableWhenDead(const Object &o);
+
 // RW 0x82D7F2 / BFME2 1.06 0x81CE99: a DOZER (a worker horde is one too) can repair this structure: an ally's finished, damaged STRUCTURE that has a worker to
 // repair it, seen by the dozer's player, with no other healer at work. A structure at full health is not repaired (a new castle's worker has nothing to do and is
 // dismissed, RW 0x8572F7)
