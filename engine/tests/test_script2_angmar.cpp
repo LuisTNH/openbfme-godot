@@ -210,8 +210,11 @@ static void runFoundation(SimulationProfile profile, bool defend, const SaveGame
 		// pin: accuracy/attack-approach-move-ability (re-measured on merged main ef065815f): attacks start by aiming (RW 0x7486FD), attack-moves are the state 0x21 with a fight of their own (RW 0x755798) and every AI machine
 		// draws four times as it is made (RW 0x753755, RW 0x7489B6): banner carrier hits 42 -> 55, wolf rider hits 496 -> 527, the last sling hit takes 641 (640); the scene
 		// still ends in defeat at frame 2651
-		const std::map<std::string, int> expected = { { "AngmarThrallMasterWolfBanner dealt 2 taken 2", 55 }, { "AngmarTrollSling dealt 1350 taken 641", 1 },
-			{ "AngmarTrollSling dealt 1350 taken 1350", 4 }, { "AngmarTrollSling dealt 50 taken 50", 5 }, { "AngmarWolfRider dealt 5 taken 5", 527 } };
+		// pin: port/map-object-level-stance: the map names a level above 1 for 19 objects (six AngmarDarkRangerHorde and nine AngmarDarkDunedainHorde 3; two more ranger
+		// hordes and two AngmarDen 2), RW 0x695B30: banner carrier hits 55 -> 41, wolf rider hits 527 -> 566, the last sling hit takes 656 (641), defeat at frame
+		// 2642 (2651); with the keys left unread the old row holds. Measured on main af2dbde03 + the change
+		const std::map<std::string, int> expected = { { "AngmarThrallMasterWolfBanner dealt 2 taken 2", 41 }, { "AngmarTrollSling dealt 1350 taken 656", 1 },
+			{ "AngmarTrollSling dealt 1350 taken 1350", 4 }, { "AngmarTrollSling dealt 50 taken 50", 5 }, { "AngmarWolfRider dealt 5 taken 5", 566 } };
 		CHECK(kinds == expected);
 	};
 	if (!saved)

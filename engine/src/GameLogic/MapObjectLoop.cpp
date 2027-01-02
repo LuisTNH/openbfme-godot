@@ -16,14 +16,15 @@
 #include "GameLogic/Map/TerrainLogic.h"
 #include "GameLogic/Map/TerrainTrees.h"
 #include "Common/Upgrade.h"
+#include "GameLogic/Module/StancesBehavior.h"
 
 #include <sstream>
 
 namespace
 {
 // the property keys of RW 0x695A06 whose effect is not applied here (the list of GameClient/MapObjectDrawables.cpp, S-110)
-const char *const kUnportedKeys[] = { "objectMaxHPs", "objectVeterancy", "objectExperienceLevel", "objectInitialStance", "objectBasePhase", "objectRecruitableAI",
-	"objectSelectable", "objectStoppingDistance", "objectVisualRange", "objectShroudClearingDistance" };
+const char *const kUnportedKeys[] = { "objectMaxHPs", "objectVeterancy", "objectBasePhase", "objectRecruitableAI", "objectSelectable",
+	"objectStoppingDistance", "objectVisualRange", "objectShroudClearingDistance" };
 
 void applyContained(Object &obj, const MapObjectDrawable &d, const MapObjectLoop::AfterCreate &after, size_t &contained, size_t &hordes)
 {
@@ -67,11 +68,25 @@ void applyMapProperties(Object &obj, const Dict &properties, MapObjectLoopResult
 		body->setInitialHealth(health);
 		++result.initialHealthApplied;
 	}
+	const int level = properties.getInt("objectExperienceLevel", &exists); // RW 0x695B0C .. 0x695B30
+	if (exists)
+	{
+		obj.raiseToLevel(level);
+		++result.experienceLevelsApplied;
+	}
 	// lane SCRIPT-3: RW 0x695B35 .. 0x695B5C: objectAggressiveness -> the AI's attitude (RW 0x66E12A)
 	const int aggressiveness = properties.getInt("objectAggressiveness", &exists);
 	if (exists && obj.getAIUpdateInterface())
 	{
 		obj.getAIUpdateInterface()->setAttitude(aggressiveness);
+	}
+	// RW 0x695B61 .. 0x695B93: objectInitialStance -> the stances module (RW 0x8620DD). 0 is the stance it has already; a number that is no stance is left out
+	// (retail would read past its template's entries)
+	const int stance = properties.getInt("objectInitialStance", &exists);
+	StancesBehavior *const stances = exists && stance >= 0 && stance < STANCE_COUNT ? StancesBehavior::of(obj) : nullptr;
+	if (stances && stances->setStance((StanceType)stance, "map:RW_695B93"))
+	{
+		++result.initialStancesApplied;
 	}
 	// lane SCRIPT-2: RW 0x695C43 .. 0x695D19, each when the dict has the key (Object::setScriptStatus, RW 0x69317D). objectTargetable's drawable part (vslot 0x34)
 	// is the client's

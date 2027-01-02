@@ -265,6 +265,9 @@ public:
 	bool attributeModifierProduct(int type, const char *name, bool innate, float &out) const;
 	// RW 0x693A1A: this object when it is a HORDE, else its container when that is a HORDE, else (alsoProducer) its producer when that is a HORDE
 	Object *getHordeObject(bool alsoProducer) const;
+	// RW 0x694FB4 (BFME2 0x694759 the same): gains the levels up to `level` without feedback; an object already above it keeps its own. The men of its horde gain
+	// one level each time too (contain slot 0xC4)
+	void raiseToLevel(int level);
 	// RW + 0x49C: the "gained a veterancy level" flags the kills collect (RW 0x695582)
 	std::uint8_t experienceFlags() const { return m_experienceFlags; }
 	bool hasBeenScored() const { return m_scored; }

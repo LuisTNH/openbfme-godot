@@ -44,6 +44,8 @@ struct MapObjectLoopResult
 	size_t contained = 0;               ///< objects that appeared inside the created ones (horde members), counted after the loop
 	size_t hordes = 0;                  ///< created objects that contain others
 	size_t initialHealthApplied = 0;
+	size_t experienceLevelsApplied = 0; ///< objectExperienceLevel
+	size_t initialStancesApplied = 0;   ///< objectInitialStance, a stance other than the one the object had
 	size_t indestructibleApplied = 0; // lane SCRIPT-2: objects the map makes indestructible (objectIndestructible)
 	size_t upgradesGranted = 0;         ///< lane UPGRADE-1: upgrades given by objectGrantUpgrade<n> / objectUpgradesList
 	std::map<std::string, size_t> byTemplate;       ///< created objects per template name

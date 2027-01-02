@@ -9,11 +9,16 @@
 #include "Common/Upgrade.h"
 #include "GameClient/LiveGame.h"
 #include "GameClient/MapUtil.h"
+#include "GameLogic/ExperienceLevels.h"
+#include "GameLogic/ExperienceWorld.h"
 #include "GameLogic/MapObjectLoop.h"
+#include "GameLogic/Module/StancesBehavior.h"
 #include "GameLogic/Object/Contain/HordeContainRuntime.h"
+#include "GameLogic/Object/ExperienceTracker.h"
 
 #include <algorithm>
 #include <deque>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -58,6 +63,11 @@ const char kWagon[] =
 	"    InitialPayload = Passenger 2\n"
 	"    Slots = 2\n"
 	"    PassengerFilter = NONE +INFANTRY\n"
+	"  End\n"
+	"End\n"
+	"ChildObject Sentry Swordsman\n"
+	"  Behavior = StancesBehavior ModuleTag_Stances\n"
+	"    StanceTemplate = SentryStances\n"
 	"  End\n"
 	"End\n";
 
@@ -185,7 +195,118 @@ TEST_CASE("map settings: every man of a horde gets the upgrades the map lists fo
 	CHECK(horde.hasMemberWithUpgrade(*first));
 }
 
-TEST_CASE("map settings retail: the hordes of Amon Sul start with the men and the upgrades their map gives them")
+TEST_CASE("map settings: an object starts at the experience level its map names, and the men of a horde join at it (RW 0x695B30 -> 0x694FB4)")
+{
+	struct LevelsScope
+	{
+		ExperienceLevelSystem levels;
+		ExperienceLevelSystem *saved = TheExperienceLevelSystem;
+		LevelsScope() { TheExperienceLevelSystem = &levels; }
+		~LevelsScope() { TheExperienceLevelSystem = saved; }
+	} xp;
+	MapWorld w;
+	xp.levels.registerBlocks(w.w.fx.env.blocks);
+	std::string text;
+	for (const char *kind : { "SwordHorde", "Swordsman" })
+	{
+		for (int rank = 1; rank <= 4; ++rank)
+		{
+			text += std::string("ExperienceLevel ") + kind + std::to_string(rank) + "\n TargetNames = " + kind + "\n RequiredExperience = " +
+				std::to_string(rank == 1 ? 1 : 50 * (rank - 1)) + "\n Rank = " + std::to_string(rank) + "\nEnd\n";
+		}
+	}
+	const std::string error = w.w.load(text);
+	REQUIRE_MESSAGE(error.empty(), error);
+
+	const int named[] = { 3, 1, 0, 9 }, rank[] = { 3, 1, 1, 4 }; // below the level it has: nothing; above the last: the last
+	for (const int level : named)
+	{
+		w.place("SwordHorde").setInt("objectExperienceLevel", level);
+		w.place("Swordsman").setInt("objectExperienceLevel", level);
+	}
+	w.place("SwordHorde");
+	const size_t grants = w.logic->experience().pendingGrants();
+	w.load();
+	CHECK(w.result.experienceLevelsApplied == 8);
+	CHECK(w.result.unportedKeys.count("objectExperienceLevel") == 0);
+	for (size_t i = 0; i < 4; ++i)
+	{
+		CAPTURE(named[i]);
+		CHECK(w.object(2 * i)->getExperienceTracker()->getRank() == rank[i]);
+		const std::vector<Object *> men = w.membersOf(w.object(2 * i));
+		REQUIRE(men.size() == 6);
+		for (const Object *man : men)
+		{
+			CHECK(man->getExperienceTracker()->getRank() == rank[i]);
+		}
+		const ExperienceTracker &own = *w.object(2 * i + 1)->getExperienceTracker();
+		CHECK(own.getRank() == rank[i]);
+		CHECK(own.getExperience() == (rank[i] == 1 ? 1.0f : 50.0f * (float)(rank[i] - 1)));
+	}
+	CHECK(w.object(8)->getExperienceTracker()->getRank() == 1);
+	for (size_t i = grants; i < w.logic->experience().pendingGrants(); ++i)
+	{
+		CHECK_FALSE(w.logic->experience().pendingFeedback(i)); // no level up effect at the start of a mission
+	}
+
+	// with its men already there, each of them gains the levels with the horde (contain slot 0xC4, once per level)
+	Object *const horde = w.object(8);
+	horde->raiseToLevel(3);
+	CHECK(horde->getExperienceTracker()->getRank() == 3);
+	for (const Object *man : w.membersOf(horde))
+	{
+		CHECK(man->getExperienceTracker()->getRank() == 3);
+	}
+	horde->raiseToLevel(2);
+	CHECK(horde->getExperienceTracker()->getRank() == 3);
+}
+
+TEST_CASE("map settings: an object starts in the stance its map names and keeps it, another takes Battle with its first update (RW 0x695B93 -> 0x8620DD)")
+{
+	struct StancesScope
+	{
+		StanceTemplateStore store;
+		StanceTemplateStore *saved = TheStanceTemplateStore;
+		StancesScope() { TheStanceTemplateStore = &store; }
+		~StancesScope() { TheStanceTemplateStore = saved; }
+	} stances;
+	MapWorld w;
+	stances.store.registerBlock(w.w.fx.env.blocks);
+	const std::string error = w.w.load("StanceTemplate SentryStances\nEnd\n");
+	REQUIRE_MESSAGE(error.empty(), error);
+	struct Case
+	{
+		int value;
+		StanceType loaded, later;
+	};
+	const Case cases[] = { { 0, STANCE_UNINITIALIZED, STANCE_BATTLE }, { 1, STANCE_BATTLE, STANCE_BATTLE }, { 2, STANCE_AGGRESSIVE, STANCE_AGGRESSIVE },
+		{ 3, STANCE_HOLD_GROUND, STANCE_HOLD_GROUND }, { 4, STANCE_PORCUPINE, STANCE_PORCUPINE }, { 6, STANCE_UNINITIALIZED, STANCE_BATTLE },
+		{ -1, STANCE_UNINITIALIZED, STANCE_BATTLE } };
+	for (const Case &c : cases)
+	{
+		w.place("Sentry").setInt("objectInitialStance", c.value);
+	}
+	w.place("Sentry");
+	w.place("Swordsman").setInt("objectInitialStance", 2); // no stances module: nothing
+	w.load();
+	CHECK(w.result.initialStancesApplied == 4);
+	CHECK(w.result.unportedKeys.count("objectInitialStance") == 0);
+	for (size_t i = 0; i < std::size(cases); ++i)
+	{
+		CAPTURE(cases[i].value);
+		CHECK(StancesBehavior::of(*w.object(i))->getStance() == cases[i].loaded);
+	}
+	CHECK(StancesBehavior::of(*w.object(std::size(cases)))->getStance() == STANCE_UNINITIALIZED);
+	w.frames(3);
+	for (size_t i = 0; i < std::size(cases); ++i)
+	{
+		CAPTURE(cases[i].value);
+		CHECK(StancesBehavior::of(*w.object(i))->getStance() == cases[i].later);
+	}
+	CHECK(StancesBehavior::of(*w.object(std::size(cases)))->getStance() == STANCE_BATTLE);
+}
+
+TEST_CASE("map settings retail: the hordes of Amon Sul start with the men, the upgrades, the level and the stance their map gives them")
 {
 	if (!hudtest::haveWorld("map settings"))
 	{
@@ -203,7 +324,7 @@ TEST_CASE("map settings retail: the hordes of Amon Sul start with the men and th
 	REQUIRE_MESSAGE(game.load(options, &error), error);
 	const MapObjectLoopResult loop = game.report().loop;
 	std::vector<size_t> weakened; // the men of each horde placed with less than its full health
-	size_t upgraded = 0;
+	size_t upgraded = 0, veterans = 0, inStance = 0;
 	for (size_t i = 0; i < loop.ids.size(); ++i)
 	{
 		Object *horde = game.logic().findObjectByID(loop.ids[i]);
@@ -211,12 +332,34 @@ TEST_CASE("map settings retail: the hordes of Amon Sul start with the men and th
 		{
 			continue;
 		}
-		const std::vector<Object *> men = stealthtest::membersOf(*horde);
+		std::vector<Object *> men = stealthtest::membersOf(*horde);
+		// a horde above BannerCarrierMinLevel gets its banner carrier with its first update (RW 0x8719E4), after the map's upgrades were handed out
+		men.erase(std::remove_if(men.begin(), men.end(), [&](const Object *man) {
+			return man->getID() == dynamic_cast<HordeContain *>(horde->getContain())->bannerCarrier();
+		}), men.end());
 		const Dict &properties = game.map().chunks.objects.at(loop.objectIndices[i]).m_properties;
 		CAPTURE(horde->getTemplate()->getName());
 		if (properties.getInt("objectInitialHealth") != 100)
 		{
-			weakened.push_back(men.size());
+			weakened.push_back(stealthtest::membersOf(*horde).size());
+		}
+		bool exists = false;
+		const int level = properties.getInt("objectExperienceLevel", &exists);
+		if (exists && level > 1)
+		{
+			++veterans;
+			CHECK(horde->getExperienceTracker()->getRank() == level);
+			for (const Object *man : men)
+			{
+				CHECK(man->getExperienceTracker()->getRank() == level);
+			}
+		}
+		const int stance = properties.getInt("objectInitialStance", &exists);
+		if (exists && stance > 0)
+		{
+			++inStance;
+			REQUIRE(StancesBehavior::of(*horde) != nullptr);
+			CHECK(StancesBehavior::of(*horde)->getStance() == (StanceType)stance);
 		}
 		std::istringstream names(properties.getAsciiString("objectUpgradesList"));
 		size_t listed = 0;
@@ -233,4 +376,6 @@ TEST_CASE("map settings retail: the hordes of Amon Sul start with the men and th
 	}
 	CHECK(weakened == std::vector<size_t>{ 5, 5, 4 }); // hillmen at 25 %: two hordes of 20 spearmen and one of 15 slingers
 	CHECK(upgraded == 22);
+	CHECK(veterans == 22);
+	CHECK(inStance == 3);
 }

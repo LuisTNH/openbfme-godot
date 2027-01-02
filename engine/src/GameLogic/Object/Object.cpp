@@ -2584,6 +2584,24 @@ void Object::setStatusAcrossHorde(unsigned bit, bool set)
 	horde->setStatus(bit, set);
 }
 
+void Object::raiseToLevel(int level)
+{
+	ExperienceTracker *const tracker = getExperienceTracker();
+	if (!tracker || tracker->getRank() == level)
+	{
+		return;
+	}
+	const int levels = level - tracker->getRank();
+	tracker->gainExpForLevel(levels, false, false);
+	Object *const horde = getHordeObject(false); // RW 0x694BF8
+	ContainModuleInterface *const contain = horde ? horde->getContain() : nullptr;
+	HordeContainInterface *const men = contain ? contain->getHordeContainInterface() : nullptr;
+	for (int i = 0; men && i < levels; ++i)
+	{
+		men->gainMemberLevel();
+	}
+}
+
 Object *Object::getHordeObject(bool alsoProducer) const
 {
 	// lane BIGBATTLE-1: the HORDE bit looked up once (isKindOfName searched the KindOf names on each of up to three tests; the client asks this
