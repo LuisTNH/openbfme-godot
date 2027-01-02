@@ -112,6 +112,10 @@
 //     first), the members in order: the FIRST one with a module of the power (RW 0x68C26D) fires it at the position through the module's own slot 0x30
 //     with options 0x40000 exactly (no Object gate: a disabled caster fires; no readiness test). NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT (171) RW 0x7C4A99 /
 //     _AT_NAMED (172) RW 0x7C4CDB (tier A): the unit's module, slot 0x30 at the waypoint / slot 0x2C at the named target, options 0x40000.
+//   * FIRE_SPECIAL_POWER_ON_TEAM (447) RW 0x7C4BDB (BFME2 0x7C4145): a team with a live unit (RW 0x7A0956(0)); the power goes to the team's centre over
+//     every member (RW 0x7A0ECD) through RW 0x7C112E. FIRE_SPECIAL_POWER_ON_NEAREST_OBJECTTYPE (445) RW 0x7C6170 / _BY_PLAYER (446) RW 0x7C6040
+//     (BFME2 0x7C56D6 / 0x7C55A6): no test for live units; the object list (RW 0x759158), else the template, closest to that centre (the same search as
+//     TEAM_MOVE_TO_NEAREST_OBJECT_OF_TYPE); 446 takes the first player of the mask who has one. The power goes to the object's position (RW 0x7C4CA0).
 //   * TEAM_HUNT_WITH_COMMAND_BUTTON (282) RW 0x7C46A0 (lane MODCOMPAT-MOD1; BFME2 ScriptActions_doTeamHuntWithCommandButton.cpp, same shape, 32 slots):
 //     the team (RW 0x759FDA), the button by name (RW 0x71D6EA); FIRE_WEAPON 0x17 / SWITCH_WEAPON 0x1B go on; SPECIAL_POWER 0x18 / SPELL_BOOK 0x26 with
 //     a power go on when the button needs a target object (Options & 7), else the debug line "ERROR-Team hunt with command button - cannot hunt with
@@ -2025,6 +2029,51 @@ bool ScriptActions::executeOrderAction(ScriptEngine &engine, const ScriptActionR
 		if (w && sp)
 		{
 			fireSpecialPowerAtPosition(engine, param(a, 0).stringValue, *sp, w->location);
+		}
+		return true;
+	}
+	if (name == "FIRE_SPECIAL_POWER_ON_TEAM") // RW 0x7C4BDB (caster's player, power, team)
+	{
+		Team *t = ScriptConditions::team(engine, param(a, 2).stringValue);
+		Coord3D c;
+		const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(param(a, 1).stringValue) : nullptr;
+		if (t && teamHasAnyUnits(*t) && ScriptConditions::teamCentreAllMembers(*t, c) && sp)
+		{
+			fireSpecialPowerAtPosition(engine, param(a, 0).stringValue, *sp, c);
+		}
+		return true;
+	}
+	if (name == "FIRE_SPECIAL_POWER_ON_NEAREST_OBJECTTYPE" || name == "FIRE_SPECIAL_POWER_ON_NEAREST_OBJECTTYPE_BY_PLAYER")
+	{
+		// RW 0x7C6170 / 0x7C6040 (caster's player, power, type, team[, the object's player])
+		Team *t = ScriptConditions::team(engine, param(a, 3).stringValue);
+		Coord3D c;
+		if (!t || !ScriptConditions::teamCentreAllMembers(*t, c))
+		{
+			return true;
+		}
+		const std::vector<std::string> *list = engine.findObjectList(param(a, 2).stringValue);
+		const ThingTemplate *tt = list ? nullptr : logic.things().findTemplate(param(a, 2).stringValue);
+		auto closestFor = [&](const Player *p) { return list ? closestOfList(logic, c, *list, p) : tt ? closestOfTemplate(logic, c, tt, p) : nullptr; };
+		Object *target = nullptr;
+		if (name == "FIRE_SPECIAL_POWER_ON_NEAREST_OBJECTTYPE")
+		{
+			target = closestFor(nullptr);
+		}
+		else
+		{
+			for (Player *p : ScriptConditions::players(engine, param(a, 4).stringValue))
+			{
+				if ((target = closestFor(p)) != nullptr) // RW 0x7C6141: the first player with one, not the nearest of them all
+				{
+					break;
+				}
+			}
+		}
+		const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(param(a, 1).stringValue) : nullptr;
+		if (target && sp)
+		{
+			fireSpecialPowerAtPosition(engine, param(a, 0).stringValue, *sp, *target->getPosition()); // RW 0x7C4CA0
 		}
 		return true;
 	}

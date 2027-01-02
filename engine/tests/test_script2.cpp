@@ -742,7 +742,8 @@ TEST_CASE("script2 coverage: the share of the retail script uses (skirmish, camp
 	// TEAM_LOAD_TRANSPORTS (7 uses, RW 0x7C8F1E) leaves 633 unported action uses.
 	// SET_BASE_CONSTRUCTION_SPEED (12 uses, RW 0x7CBE22) leaves 621 unported action uses.
 	// TEAM_FLASH_WHITE (2 uses, RW 0x7C09E3): measured, with everything ported in between, 181 unported action uses (0.6 %).
-	CHECK(a.uncovered <= 181); // tolerance: the pins only shrink as cases are ported
+	// FIRE_SPECIAL_POWER_ON_TEAM (22 uses), _ON_NEAREST_OBJECTTYPE (18) and its _BY_PLAYER form (8) leave 128 unported action uses.
+	CHECK(a.uncovered <= 128); // tolerance: the pins only shrink as cases are ported
 	CHECK(c.uncovered <= 96);  // tolerance: as above
 }
 
