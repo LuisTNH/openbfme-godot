@@ -217,6 +217,8 @@ These are the places where BFME1's data or menus differ from RotWK's. Each one i
 - **Effect textures:** particles, scorch marks and ground decals look up their textures in the flat `art\textures`, where BFME1's file system keeps every texture
   (Open-BFME-1 `W3DFileSystem.cpp`, `0x006F63B0`). Some particle systems name a texture BFME1 1.03 does not have; those draw the white default and are reported
   (`godot/tests/bfme1_effect_textures_test.gd`).
+- **Map textures:** roads, footprints, the cloud shadows and the ground noise look up their textures in `art\textures` too
+  (`godot/tests/bfme1_map_textures_test.gd`).
 - **Palantir commands:** BFME1 uses six fixed `CommandButtons.Command1` … `Command6` slots and `SetCommandButtonState`, rather than BFME2's dynamic content frames. Slot state updates only run when content changes, so show animations can finish.
 - **Command tooltips:** BFME1's legacy cursor blocks are skipped to their `End` when loading help fonts. A native help panel displays the existing command-help text because BFME1 has no BFME2 `OnHelpBoxLoaded` content-frame callback.
 - **Pause menu:** BFME1 uses type-8 `PushData` constants to reference the active constant pool. Resolving these initializes each button's own text and callback, including the Restart/Exit confirmations.
