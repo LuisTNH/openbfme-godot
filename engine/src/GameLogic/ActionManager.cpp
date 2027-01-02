@@ -21,6 +21,7 @@
 #include "GameLogic/Module/CastleModules.h"
 #include "GameLogic/Module/ConstructionModules.h"
 #include "GameLogic/Module/GiantBirdAIUpdate.h"
+#include "GameLogic/Module/ModuleEditionRules.h"
 #include "GameLogic/Module/NotifyCrushModules.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "Common/Upgrade.h"
@@ -72,7 +73,7 @@ const SpecialPowerTemplate *powerOf(const CommandButton &b)
 // (HordeContain::payloadCount), as the trigger's payment reads it (RW 0x855273)
 bool unitCostMet(const Object &obj, const SpecialPowerTemplate &t)
 {
-	if (t.m_unitCost == 0)
+	if (t.m_unitCost == 0 || !ModuleEditionRules::powersCanCostMen(obj.logic().edition()))
 	{
 		return true;
 	}
@@ -1174,6 +1175,14 @@ EnterMessage getEnterMessage(const Object &target, const std::vector<const Objec
 	return retailMessage(contain->isSlaughterContain() ? AudioEditionRules::EnterKind::Slaughter : AudioEditionRules::EnterKind::Enter);
 }
 
+bool keepsSelectableWhenDead(const Object &o)
+{
+	const ThingTemplate *tt = static_cast<const ThingTemplate *>(o.getTemplate());
+	const FieldValue *v = tt ? tt->getFinalOverride()->findField("KeepSelectableWhenDead") : nullptr;
+	const bool *keep = v ? std::get_if<bool>(v) : nullptr;
+	return keep && *keep;
+}
+
 // RW 0x82D7F2 / BFME2 1.06 0x81CE99 (ZH ActionManager::canRepairObject is the donor of the name; the tests are the binaries', in their order)
 bool canRepairObject(const Object *dozer, const Object *target, CommandSourceType source)
 {
@@ -1194,9 +1203,7 @@ bool canRepairObject(const Object *dozer, const Object *target, CommandSourceTyp
 	}
 	if (target->isEffectivelyDead()) // Object + 0x458 bit 0; template + 0x642 KeepSelectableWhenDead lets a dead one through
 	{
-		const FieldValue *v = static_cast<const ThingTemplate *>(target->getTemplate())->getFinalOverride()->findField("KeepSelectableWhenDead");
-		const bool *keep = v ? std::get_if<bool>(v) : nullptr;
-		if (!keep || !*keep)
+		if (!keepsSelectableWhenDead(*target))
 		{
 			return false;
 		}

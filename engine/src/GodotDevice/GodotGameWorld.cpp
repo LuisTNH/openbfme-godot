@@ -38,6 +38,7 @@
 #include "GameLogic/GlobalWeatherSystem.h"
 
 #include "GameNetwork/ScriptedPlayer.h"
+#include "GameNetwork/NetworkEditionRules.h"
 #include "GameNetwork/NetworkSettings.h"
 #include "GameNetwork/OnlineStart.h"
 #include "GameNetwork/RelayLog.h"
@@ -417,6 +418,7 @@ void GameWorld::_bind_methods()
 	ClassDB::bind_method(D_METHOD("net_chat_set_muted", "slot", "muted"), &GameWorld::net_chat_set_muted);
 	ClassDB::bind_method(D_METHOD("net_chat_stats"), &GameWorld::net_chat_stats);
 	ClassDB::bind_method(D_METHOD("net_disconnect_chat", "text"), &GameWorld::net_disconnect_chat);
+	ClassDB::bind_method(D_METHOD("net_disconnect_quit_line", "translated", "player_name"), &GameWorld::net_disconnect_quit_line);
 	ClassDB::bind_method(D_METHOD("net_disconnect_chat_take"), &GameWorld::net_disconnect_chat_take);
 	ClassDB::bind_method(D_METHOD("net_resume"), &GameWorld::net_resume);
 	ClassDB::bind_method(D_METHOD("net_observe_next", "forward"), &GameWorld::net_observe_next, DEFVAL(true));
@@ -954,7 +956,7 @@ static std::vector<TextureSwap> floorWeatherSwaps(const ModuleData *data, int we
 	return swaps;
 }
 
-void GameWorld::build_static_layer(const Ref<RetailFileSystem> &fs, Dictionary &report, Array &errors, Array &stops, const LoadWork &work)
+void GameWorld::build_static_layer(const Ref<RetailFileSystem> &fs, Dictionary &report, Array &errors, Array &stops, const LoadWork &work, bool enhancedPbr)
 {
 	W3DInstancer *staticInst = memnew(W3DInstancer);
 	staticInst->set_shadow_receiving(true);
@@ -969,6 +971,10 @@ void GameWorld::build_static_layer(const Ref<RetailFileSystem> &fs, Dictionary &
 		{
 			errors.push_back(e[i]);
 		}
+	}
+	if (enhancedPbr)
+	{
+		staticInst->set_enhanced_pbr(true);
 	}
 	staticInst->set_house_colors_enabled(false); // client-only trees and props have no owner
 	staticInst->Set_Object_Shroud(true); // vegetation.fxo's ShroudSampler; RW 0x4EE041 (the prop buffer's shroud pass)
@@ -1545,10 +1551,11 @@ Dictionary GameWorld::load_internal(const LiveGame::Options &loIn, const String 
 		}
 	}
 
+	const bool enhancedPbr = optBool(options, "enhanced_pbr", false);
 	t0 = nowMs();
 	LoadWork scenery;
 	if (weighted) scenery = [&](size_t done, size_t total) { present(35 + int(20 * done / total), "Placing scenery"); };
-	build_static_layer(m_fs, report, errors, stops, scenery);
+	build_static_layer(m_fs, report, errors, stops, scenery, enhancedPbr);
 	W3DInstancer *dyn = memnew(W3DInstancer);
 	dyn->set_shadow_receiving(true);
 	dyn->set_name("LiveObjects");
@@ -1564,6 +1571,13 @@ Dictionary GameWorld::load_internal(const LiveGame::Options &loIn, const String 
 				errors.push_back(e[i]);
 			}
 		}
+	}
+	if (enhancedPbr)
+	{
+		// Enable Enhanced PBR before prewarm_match_models & warm_shaders so Enhanced matches compile
+		// their _epbr Vulkan pipelines directly on the loading screen (zero wasted Original shader build
+		// and zero mid-match _epbr shader compilation stutters!).
+		dyn->set_enhanced_pbr(true);
 	}
 	dyn->set_house_colors_enabled(m_houseColors);
 	dyn->reserve_live_palette();
@@ -2066,6 +2080,71 @@ Dictionary GameWorld::get_object_tint(int64_t object) const
 		}
 	}
 	return out;
+}
+
+W3DInstancer *GameWorld::dynamic_instancer() const
+{
+	return instancerOf(m_dynamicId);
+}
+
+W3DInstancer *GameWorld::static_instancer() const
+{
+	return instancerOf(m_staticId);
+}
+
+void GameWorld::collect_enhanced_trail_actors(std::vector<EnhancedTrailActor> &out) const
+{
+	out.clear();
+	if (!m_game)
+	{
+		return;
+	}
+	const std::shared_ptr<const LogicSnapshot> presented = m_game->presentedSnapshot();
+	if (!presented)
+	{
+		return;
+	}
+	const float alpha = (float)std::clamp(m_game->presentedAlpha(), 0.0, 1.0);
+	out.reserve(std::min<size_t>(presented->objects.size(), 1024));
+	for (const ObjectSnapshot &os : presented->objects)
+	{
+		// Note: horde soldiers have containedBy == hordeId while visibly marching on foot
+		// (garrisoned/transported units have drawableHidden == true), so filter by drawableHidden.
+		if (os.structure || os.effectivelyDead || os.drawableHidden || os.shroudedForLocal ||
+			os.projectile || os.aboveTerrain || !os.tmpl)
+		{
+			continue;
+		}
+		bool isHorde = false;
+		bool isSkip = false;
+		bool isHeavy = false;
+		for (const RawTokens &row : os.tmpl->kindOfRows())
+		{
+			for (const std::string &tok : row.tokens)
+			{
+				if (tok.empty()) continue;
+				const bool neg = tok[0] == '-';
+				const std::string name = (tok[0] == '+' || tok[0] == '-') ? tok.substr(1) : tok;
+				if (name == "HORDE") isHorde = !neg;
+				else if (name == "AIRCRAFT" || name == "IMMOBILE" || name == "SHRUBBERY" || name == "PROP" || name == "INERT") isSkip = !neg;
+				else if (name == "CAVALRY" || name == "VEHICLE" || name == "MONSTER" || name == "MACHINE" || name == "SIEGEENGINE") isHeavy = !neg;
+			}
+		}
+		if (isHorde || isSkip)
+		{
+			continue;
+		}
+		EnhancedTrailActor a;
+		a.id = (std::uint32_t)os.id;
+		const bool interp = os.hasRecorded && !os.teleported;
+		a.sageX = interp ? (os.recordedPos.x + (os.position.x - os.recordedPos.x) * alpha) : os.position.x;
+		a.sageY = interp ? (os.recordedPos.y + (os.position.y - os.recordedPos.y) * alpha) : os.position.y;
+		a.sageZ = interp ? (os.recordedPos.z + (os.position.z - os.recordedPos.z) * alpha) : os.position.z;
+		a.angle = os.angle;
+		a.radius = std::clamp(os.radar.boundingRadius > 0.5f ? os.radar.boundingRadius : (isHeavy ? 13.0f : 5.5f), 3.0f, 24.0f);
+		a.heavy = isHeavy;
+		out.push_back(a);
+	}
 }
 
 // S-096: the current camera's position on the map (Godot x = x, z = -y), for camera_opacity
@@ -2611,7 +2690,7 @@ void GameWorld::refresh_view(size_t id, W3DInstancer *dyn, const LogicSnapshot *
 			if (ev.instance >= 0) // lane STEALTH-1: a friend's invisible object pulses, a revealed one returns to full opacity (GameClient/StealthLook)
 			{
 				applyTint(ev);
-				const float opacity = d->stealthOpacity(); // lane STEALTHLOOK-1: the drawable's stepped stealth opacity (+0xB4)
+				const float opacity = StealthLook::drawOpacity(d->drawOpacity(), d->stealth());
 				if (opacity != ev.opacity)
 				{
 					dyn->set_instance_opacity(ev.instance, opacity);
@@ -3094,12 +3173,25 @@ Dictionary GameWorld::get_buff_state() const
 	return r;
 }
 
+int64_t GameWorld::buffModel(W3DInstancer &dyn, const std::string &model, bool preDraw)
+{
+	const int pass = preDraw ? W3D_BUFF_PASS_PREDRAW : W3D_BUFF_PASS_OVER;
+	const std::string key = model + "#buff" + std::to_string(pass); // an object with the same model keeps its own materials
+	const auto it = m_dynamicModels.find(key);
+	if (it != m_dynamicModels.end())
+	{
+		return it->second;
+	}
+	dyn.Set_Build_Buff_Pass(pass);
+	return m_dynamicModels[key] = dyn.add_model(toGodot(model)); // a model that does not build is in the instancer's report
+}
+
 void GameWorld::syncBuffs(double dt)
 {
 	// lane SPELL-4 (GameClient/BuffDraw.h): TBuff::UpdateFade once per mesh of the model in a drawn frame (RotWK draws at 30 a second, S-456), the expiry on the logic frame; each
 	// buff is its W3DBuffDraw model at the drawable's position (RW 0x676711) and instance scale (+ 0x200), not turned (W3DBuffBufferFill: the vertices are
-	// scaled and offset only), faded through the instance opacity (S-4642). This half reads the live logic, so it runs only while the logic is held; where
-	// the models stand and whether they show is placeBuffs, in every drawn frame
+	// scaled and offset only), drawn as W3DBuffBuffer (W3D_Apply_Buff_Pass), faded through the instance opacity. This half reads the live logic, so it
+	// runs only while the logic is held; where the models stand and whether they show is placeBuffs, in every drawn frame
 	W3DInstancer *dyn = instancerOf(m_dynamicId);
 	ClientBuffs &buffs = m_liveFX->buffs();
 	m_liveFX->updateBuffOwners(); // an object that died fades its buffs out (RW 0x68D950)
@@ -3124,13 +3216,7 @@ void GameWorld::syncBuffs(double dt)
 		auto inst = m_buffInstances.find(b.serial);
 		if (inst == m_buffInstances.end())
 		{
-			auto it = m_dynamicModels.find(b.model);
-			int64_t mid = it == m_dynamicModels.end() ? -1 : it->second;
-			if (it == m_dynamicModels.end())
-			{
-				mid = dyn->add_model(toGodot(b.model)); // a model that does not build is in the instancer's report
-				m_dynamicModels[b.model] = mid;
-			}
+			const int64_t mid = buffModel(*dyn, b.model, b.preDraw);
 			const int64_t id = mid >= 0 ? dyn->add_instance(mid, toTransform(kIdentity, *d->getPosition(), d->getInstanceScale()), String(), 0.0, 1.0) : -1;
 			inst = m_buffInstances.emplace(b.serial, id).first;
 		}
@@ -6113,15 +6199,10 @@ void GameWorld::net_chat_set_muted(int64_t slot, bool muted)
 	}
 }
 
-Dictionary GameWorld::net_disconnect_chat(const String &text)
+namespace
 {
-	Dictionary r;
-	r["ok"] = false;
-	if (!m_netSession || m_netSpectating || m_netRejoining)
-	{
-		r["error"] = "not in a network game";
-		return r;
-	}
+std::u16string chatUtf16(const String &text)
+{
 	std::u16string u;
 	for (int i = 0; i < text.length(); ++i)
 	{
@@ -6136,6 +6217,20 @@ Dictionary GameWorld::net_disconnect_chat(const String &text)
 			u.push_back((char16_t)c);
 		}
 	}
+	return u;
+}
+} // namespace
+
+Dictionary GameWorld::net_disconnect_chat(const String &text)
+{
+	Dictionary r;
+	r["ok"] = false;
+	if (!m_netSession || m_netSpectating || m_netRejoining)
+	{
+		r["error"] = "not in a network game";
+		return r;
+	}
+	const std::u16string u = chatUtf16(text);
 	std::string error;
 	r["ok"] = m_netSession->network().sendDisconnectChat(u, &error);
 	if (!error.empty())
@@ -6143,6 +6238,11 @@ Dictionary GameWorld::net_disconnect_chat(const String &text)
 		r["error"] = toGodot(error);
 	}
 	return r;
+}
+
+String GameWorld::net_disconnect_quit_line(const String &translated, const String &player_name) const
+{
+	return chatString(NetworkEditionRules::quitChatLine(profileEdition().value_or(GameEdition::RotWK201), chatUtf16(translated), chatUtf16(player_name)));
 }
 
 Array GameWorld::net_disconnect_chat_take()

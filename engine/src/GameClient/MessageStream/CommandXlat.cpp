@@ -2,6 +2,7 @@
 // See CommandXlat.h.
 
 #include "GameClient/MessageStream/CommandXlat.h"
+#include "GameLogic/ActionManager.h"
 #include "GameLogic/Module/StancesBehavior.h"
 
 #include "Common/Team.h"
@@ -20,6 +21,7 @@
 #include "GameLogic/GameMessage.h"
 #include "GameLogic/BeaconCommands.h"
 #include "GameLogic/CommandAvailability.h"
+#include "GameLogic/Damage.h"
 #include "GameLogic/Combat/CombatNames.h"
 #include "GameLogic/Module/SpecialPowerModules.h"
 #include "GameLogic/Module/BehaviorModule.h"
@@ -124,6 +126,17 @@ bool CommandTranslator::selectionCanDamage(Object &victim)
 		}
 	}
 	return false;
+}
+
+bool CommandTranslator::attackBlockedByImmunity(Object &victim, Object *forcedAttacker)
+{
+	// The modifier's presence matters even at 0%. Its damage-type filter
+	// is evaluated by each weapon's damage estimate, not by the visual state.
+	float unused = 0.0f;
+	if (!victim.attributeModifierSum(ATTRIBUTE_MODIFIER_INVULNERABLE, nullptr, unused)) return false;
+	// RW 0x81DFB5: only the first selected attacker decides a forced shot.
+	// Normal selection uses the best result (RW 0x69D1D4).
+	return forcedAttacker ? !CommandAvailability::canDamage(*forcedAttacker, victim, true) : !selectionCanDamage(victim);
 }
 
 bool CommandTranslator::selectionCanSetRallyPoint()
@@ -277,6 +290,13 @@ int CommandTranslator::evaluateForceAttack(Object *target, const Coord3D *pos, E
 		// The boolean test here stands for result 0 (S-286), so no hint (lane INPUT-1 r4)
 		return 0;
 	}
+	// RW 0x81E504..0x81E526 / BFME2 0x829D0A..0x829D2C: the object order
+	// is only emitted for results 2 and 3. INVALID_SHOT is a hint only.
+	if (target && attackBlockedByImmunity(*target, first))
+	{
+		if (type == EvaluateType::DoHint) hint(MouseCursorName::GenericInvalid);
+		return 0;
+	}
 	const int msgType = target ? MSG_DO_FORCE_ATTACK_OBJECT : MSG_DO_FORCE_ATTACK_GROUND;
 	if (type == EvaluateType::DoCommand)
 	{
@@ -427,6 +447,13 @@ int CommandTranslator::evaluateContextCommand(Object *obj, const Coord3D *pos, E
 	if (obj && !m_ctx.ui.isInForceAttackMode() && (lightsMine || HudObjects::relationshipToLocal(m_ctx, *obj) == ENEMIES) && !isUnattackableTarget(*obj) &&
 		selectionCanAttack() && (!walkableWall || selectionCanDamage(*obj)))
 	{
+		// RW 0x81F18E..0x81F1D6 / BFME2 0x82A994..0x82A9DC: the same
+		// eligibility result governs the object cursor and the actual order.
+		if (attackBlockedByImmunity(*obj))
+		{
+			if (type == EvaluateType::DoHint) hint(MouseCursorName::GenericInvalid);
+			return 0;
+		}
 		msgType = MSG_DO_ATTACK_OBJECT;
 		if (type == EvaluateType::DoCommand)
 		{
@@ -451,19 +478,21 @@ int CommandTranslator::evaluateContextCommand(Object *obj, const Coord3D *pos, E
 	// the issuer, DozerAIUpdate::resumeConstruction), on our damaged finished structure repairs it (MSG_DO_REPAIR, S-656); argument 0 the structure. Without it a
 	// building whose builder was sent elsewhere could never be finished by a player (the scripted player's Dwarven and Men sites stopped at 7 .. 77 %).
 	// DONOR (ZH ActionManager::canResumeConstructionOf / canRepairObject): a DOZER of the same controlling player; resume: the target is UNDER_CONSTRUCTION;
-	// repair: the target is a finished STRUCTURE below its maximum health. INFERENCE: RotWK's ActionManager checks and the order of its context checks are not read.
-	if (obj && !m_ctx.ui.isInForceAttackMode() && obj->isKindOfName("STRUCTURE") && HudObjects::isLocallyControlled(m_ctx, *obj) && !HudObjects::isEffectivelyDead(*obj))
+	// repair: ActionManager::canRepairObject (RW 0x82D7F2), an ally's structure too. INFERENCE: RotWK's resume check and the order of its context checks are not read.
+	if (obj && !m_ctx.ui.isInForceAttackMode() && obj->isKindOfName("STRUCTURE"))
 	{
+		const bool rising = obj->isUnderConstruction() && !HudObjects::isEffectivelyDead(*obj);
 		bool dozer = false;
 		for (ObjectID id : m_ctx.ui.selected())
 		{
 			const Object *o = m_ctx.logic.findObjectByID(id);
-			dozer = dozer || (o && o != obj && o->isKindOfName("DOZER") && o->getControllingPlayer() == obj->getControllingPlayer());
+			if (!o || o == obj || !o->isKindOfName("DOZER") || !HudObjects::isLocallyControlled(m_ctx, *o))
+			{
+				continue;
+			}
+			dozer = dozer || (rising ? HudObjects::isLocallyControlled(m_ctx, *obj) : ActionManager::canRepairObject(o, obj, CMD_FROM_PLAYER));
 		}
-		const BodyModuleInterface *body = obj->getBodyModule();
-		const bool rising = obj->isUnderConstruction();
-		const bool damaged = !rising && body && body->getHealth() < body->getMaxHealth();
-		if (dozer && (rising || damaged))
+		if (dozer)
 		{
 			msgType = rising ? MSG_RESUME_CONSTRUCTION : MSG_DO_REPAIR;
 			if (type == EvaluateType::DoCommand)

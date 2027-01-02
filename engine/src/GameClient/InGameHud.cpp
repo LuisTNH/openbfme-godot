@@ -74,6 +74,7 @@ InGameHud::InGameHud(Config config)
 		m_shellRef = m_ownedShell.get();
 	}
 	m_environment.gameText = m_config.gameText;
+	m_environment.edition = m_config.game.logic().edition();
 	m_input = std::make_unique<HudInput>(m_config.game.logic(), &m_config.game.ai(), m_config.view, m_config.game.commands(), m_config.mouse, m_config.metaMap);
 	m_input->context().commands = &m_config.world.commands();
 	m_input->context().schemes = &m_config.world.schemes();
@@ -224,6 +225,7 @@ InGameHud::~InGameHud()
 	m_config.game.drawables().setHeroFlashHandler(nullptr);
 	m_config.game.drawables().setDeselectLocalHandler(nullptr);
 	m_config.game.drawables().setHeroNoticeHandler(nullptr);
+	m_config.game.drawables().setDeselectHandler(nullptr);
 	m_heroSelect.reset();
 	// the screen before the window manager it registered on
 	m_ownedPalantir.reset();
@@ -363,7 +365,7 @@ bool InGameHud::boot(std::string *error)
 		m_resourceFeedback.collectSelection(m_config.game.logic(), local ? local->getPlayerIndex() : -1);
 	});
 	// lane POSTERNPLOT-1, RW 0x85834C .. 0x858389: the local player's object leaves the selection (the message, then TheInGameUI's deselectDrawable)
-	m_config.game.drawables().setDeselectLocalHandler([this](ObjectID id, int ownerIndex) {
+	m_config.game.drawables().setDeselectLocalHandler([this](ObjectID id, int ownerIndex, UnsignedInt frame) {
 		HudContext &ctx = m_input->context();
 		const Player *local = ctx.localPlayer();
 		if (!local || ownerIndex < 0 || local->getPlayerIndex() != ownerIndex)
@@ -371,7 +373,7 @@ bool InGameHud::boot(std::string *error)
 			return;
 		}
 		ctx.stream.append(MSG_REMOVE_FROM_SELECTED_GROUP).appendObjectID(id);
-		ctx.ui.deselectObject(id);
+		ctx.ui.deselectObject(id, frame);
 	});
 	// RW 0x6A03A9: a hero's arrival, return or death is told to its own player only
 	std::string noticeError;
@@ -391,6 +393,8 @@ bool InGameHud::boot(std::string *error)
 			m_heroNotices.push_back(std::move(notice));
 		}
 	});
+	// GameLogic::deselectObject's client half (RW 0x6257D3 .. 0x6257E8: TheInGameUI's deselectDrawable); the logic's selection has already lost the object
+	m_config.game.drawables().setDeselectHandler([this](ObjectID id, UnsignedInt frame) { m_input->context().ui.deselectObject(id, frame); });
 	m_palantirRef->setHeroSelectHandler([this](const std::string &clipPath, bool loaded) {
 		if (!loaded)
 		{
@@ -947,6 +951,7 @@ void InGameHud::updateRadarEvents()
 		m_radarLocalPlayer = radarLocalPlayer;
 		m_radar->noteAttacks(m_config.game.logic()); // the logic is idle here (update's gate)
 		m_radar->noteLogicEvents(m_config.game.logic()); // lane BACKLOG3 (S-2452): the scripts' and the dozer's events
+		m_radar->noteStealthReveals(m_config.game.logic(), m_config.game.drawables());
 	}
 	m_config.game.drawables().updateRadarMarkers(*m_radar); // RW 0x8CE116: the crates' markers stand where their drawables do
 	int pic[4];
@@ -1742,9 +1747,9 @@ std::vector<std::string> InGameHud::stops() const
 	{
 		out.push_back("[S-7187] met: " + u);
 	}
-	out.push_back("[S-1201] context commands (lane QA-1): a click with a builder on our rising structure is MSG_RESUME_CONSTRUCTION, on our damaged finished structure "
-				  "MSG_DO_REPAIR (CommandTranslator::evaluateContextCommand), by ZH ActionManager::canResumeConstructionOf / canRepairObject (a DOZER of the same player); "
-				  "RotWK's ActionManager checks and the order of its context checks are not read");
+	out.push_back("[S-1201] context commands (lane QA-1): a click with a builder on our rising structure is MSG_RESUME_CONSTRUCTION, on a structure it may repair "
+				  "(ActionManager::canRepairObject RW 0x82D7F2) MSG_DO_REPAIR (CommandTranslator::evaluateContextCommand); resume is ZH ActionManager::canResumeConstructionOf "
+				  "(a DOZER of the same player); RotWK's resume check and the order of its context checks are not read");
 	out.push_back("[S-1202] hotkeys (lane QA-1): E (SELECT_MATCHING_UNITS) selects the selection's templates on the screen, else across the map (RotWK handler RW 0x69B9C8: "
 				  "screen, then map; the donor ZH selectUnitsMatchingCurrentSelection supplies the bodies); H (VIEW_HOME_BASE) looks at the local player's best structure by RW 0x81FD5B -> "
 				  "0x6AC722 (a command centre, the lowest id, else the costliest); not identified: the status bits 0 and 3 of + 0x458 the walk skips (bit 0 taken as destroyed) and "

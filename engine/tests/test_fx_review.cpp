@@ -117,6 +117,20 @@ TEST_CASE("review: particle texture resolution tries DDS, TGA, JPG in the compil
 	CHECK(r.Tried.size() == 3u);
 }
 
+TEST_CASE("bfme1: a particle texture is looked up in the flat art\\textures, never in the two-letter folders; RotWK and BFME2 keep theirs")
+{
+	const std::set<std::string> files = { "art\\textures\\exfire01.dds", "art\\compiledtextures\\ex\\exfire01.dds" };
+	auto exists = [&](const std::string &p) { return files.count(p) != 0; };
+	const ParticleTextureResolution bfme1 = ResolveParticleTexture("EXFire01.tga", exists, true);
+	REQUIRE(bfme1.Found);
+	CHECK(bfme1.Kind == ParticleTextureResolution::DDS);
+	CHECK(bfme1.Path == "art\\textures\\exfire01.dds");
+	CHECK(ResolveParticleTexture("EXFire01.tga", exists).Path == "art\\compiledtextures\\ex\\exfire01.dds");
+	const ParticleTextureResolution none = ResolveParticleTexture("EXHitFxAragorn.tga", exists, true);
+	CHECK(!none.Found);
+	CHECK(none.Tried == std::vector<std::string>{ "art\\textures\\exhitfxaragorn.dds", "art\\textures\\exhitfxaragorn.tga", "art\\textures\\exhitfxaragorn.jpg" });
+}
+
 TEST_CASE("review: TERRAIN_PARTICLE (type 6) draws nothing and is reported (S-195); ribbons are reported as an approximation (S-199)")
 {
 	const std::string sys = "    Lifetime = 50 50\n    Size = 1 1\n    BurstCount = 4 4\n    BurstDelay = 100 100\n";

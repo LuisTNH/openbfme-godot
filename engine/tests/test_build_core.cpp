@@ -19,6 +19,7 @@
 #include "GameLogic/Module/CastleModules.h"
 #include "GameLogic/Module/ConstructionModules.h"
 #include "GameLogic/ObjectTemplateInfo.h"
+#include "GameLogic/PlayerCommands.h"
 
 #include <cmath>
 
@@ -211,12 +212,16 @@ TEST_CASE("construction: MSG_DOZER_CANCEL_CONSTRUCT refunds the price paid, dest
 	{
 		f.logic->runLogicFrame();
 	}
+	CHECK_FALSE(PlayerCommands::isSelectable(*f.plot)); // occupied
 	f.select(building);
 	f.dispatch.dispatch(GameMessage(MSG_DOZER_CANCEL_CONSTRUCT, f.alice()->getPlayerIndex()));
 	CHECK(f.commands.stats().cancels == 1);
 	CHECK(f.alice()->getMoney()->countMoney() == money);
 	f.logic->runLogicFrame();
 	CHECK(f.find("Hall") == nullptr);
+	f.logic->runLogicFrame(); // the plot's update finds its occupant gone (RW 0x8585EC .. 0x85860C)
+	CHECK(PlayerCommands::isSelectable(*f.plot));
+	CHECK_FALSE(f.plot->isDrawableHidden());
 	CHECK_FALSE(f.plot->testModelCondition(Construction::modelConditionIndex("CONSTRUCTION_COMPLETE")));
 	// the plot takes the next order
 	f.select(f.plot);
@@ -355,7 +360,7 @@ TEST_CASE("placement: footprints collide as oriented rectangles and discs (ZH ge
 	CHECK_FALSE(footprintsCollide(e, g));
 }
 
-TEST_CASE("stops S-300 .. S-307 and S-650 .. S-657 (S-651 and S-655 closed): every construction stop is in the live report, and a PreBuiltList castle notes its stop at runtime")
+TEST_CASE("stops S-300 .. S-307 and S-650 .. S-657 (S-651, S-652 and S-655 closed): every construction stop is in the live report, and a PreBuiltList castle notes its stop at runtime")
 {
 	BuildFx f;
 	const GameLogic::Report before = f.logic->report();
@@ -366,7 +371,7 @@ TEST_CASE("stops S-300 .. S-307 and S-650 .. S-657 (S-651 and S-655 closed): eve
 	}
 	for (int id = 650; id <= 657; ++id)
 	{
-		if (id != 651 && id != 655) // S-651 closed by lane DECOMP-1: the HealWeapon is the full temporary weapon (RW 0x6CF530); S-655 by lane LUMBER1 (WorkerAIUpdate's supply half)
+		if (id != 651 && id != 652 && id != 655) // S-652 closed: the tail of RW 0x690584 (KeepSelectableWhenDead); S-651 closed by lane DECOMP-1: the HealWeapon is the full temporary weapon (RW 0x6CF530); S-655 by lane LUMBER1 (WorkerAIUpdate's supply half)
 		{
 			ids.push_back(id); // lane BUILD-2
 		}

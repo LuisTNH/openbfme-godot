@@ -15,6 +15,11 @@ run/main_scene="res://scenes/game.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 run/max_fps=0
 
+[audio]
+
+; PulseAudio and PipeWire deliver the sound in blocks of about 21 ms: Godot's default of 15 ms runs empty between two of them, and the sound cuts out
+driver/output_latency.linux=60
+
 [autoload]
 
 Release="*res://scripts/release/release.gd"
@@ -90,6 +95,55 @@ wfx_gloom={
 }
 wfx_noise_tex={
 "type": "sampler2D",
+"value": ""
+}
+; Enhanced mode PBR / lighting / trail globals (0 = Original mode, zero retail drift)
+gfx_enhanced={
+"type": "float",
+"value": 0.0
+}
+gfx_enhanced_detail={
+"type": "float",
+"value": 1.0
+}
+gfx_sun_dir={
+"type": "vec3",
+"value": Vector3(0.4, 0.8, 0.4)
+}
+gfx_sun_color={
+"type": "vec3",
+"value": Vector3(1.0, 0.98, 0.95)
+}
+gfx_night_factor={
+"type": "float",
+"value": 0.0
+}
+gfx_snow_dust={
+"type": "float",
+"value": 0.0
+}
+gfx_sky_top={
+"type": "vec3",
+"value": Vector3(0.22, 0.44, 0.80)
+}
+gfx_sky_horizon={
+"type": "vec3",
+"value": Vector3(0.68, 0.78, 0.92)
+}
+gfx_ground_bounce={
+"type": "vec3",
+"value": Vector3(0.24, 0.23, 0.22)
+}
+gfx_trail_tex={
+"type": "sampler2D",
+"value": ""
+}
+gfx_trail_rect={
+"type": "vec4",
+"value": Vector4(0.0, 0.0, 0.0, 0.0)
+}
+gfx_detail_atlas={
+"type": "sampler2DArray",
 "value": ""
 }
 

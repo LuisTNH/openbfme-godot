@@ -167,6 +167,9 @@ public:
 			Materials->Set_Object_Shroud(on);
 		}
 	}
+	// C++ only: the next add_model builds a buff's glow model with W3DBuffBuffer's draw states (W3D_Apply_Buff_Pass; W3D_BUFF_PASS_*), its meshes under
+	// their own names ("#buff1" / "#buff2"). The add clears it
+	void Set_Build_Buff_Pass(int pass) { PendingBuffPass = pass; }
 	// C++ only: every model of this instancer is a DRAWABLE particle's render object (W3DShaderKey::ParticleMaterial); after setup() and before the first
 	// add_model. set_instance_particle_material then replaces one material value of an instance (W3D_Pack_Particle_Material; 0: as authored)
 	void Set_Particle_Materials(bool on)
@@ -217,6 +220,9 @@ public:
 	void set_instance_shadow_caster(int64_t instance, int kind);
 	// Set before adding models. UI / standalone model viewers default to no shadow reception.
 	void set_shadow_receiving(bool enabled) { ShadowReceiving = enabled; }
+	// Presentation-only Enhanced mode: live-swap opaque W3D surfaces between retail D3D9 and native Forward+ PBR shaders.
+	void set_enhanced_pbr(bool enabled);
+	bool get_enhanced_pbr() const { return EnhancedPbrEnabled; }
 	// Engine-wide, set with the w3d_shadow global (object_shadows.gd): while no shadow map is drawn, casters are pose-culled like any instance.
 	static void set_shadow_maps_enabled(bool enabled) { ShadowMapsEnabled = enabled; }
 	// Engine-wide world-space frustum expansion (SAGE units) for pose-culling shadow casters while ShadowMapsEnabled is true.
@@ -328,6 +334,18 @@ public:
 	Transform3D get_instance_transform_native(int64_t instance) const;
 	// lane UI-2 (C++ only): a pivot of a model's hierarchy by name (case-insensitive); -1 when absent
 	int get_bone_index_native(int64_t model, const std::string &name) const;
+	// Presentation-only Enhanced mode: emissive / additive light centroids discovered automatically
+	// from W3D submeshes & textures (zero hardcoded template names, 100% mod-compatible).
+	struct WorldEmissiveLight
+	{
+		Vector3 worldPos;
+		Color color;
+		float radius = 95.0f;
+		float energy = 1.6f;
+		bool flicker = false;
+	};
+	void collect_emissive_lights(const Vector3 &camPos, float maxDist, std::vector<WorldEmissiveLight> &out) const;
+
 	// { instances, models, draw_items, multimeshes, palette_texels, shaders, textures, pose_ms, upload_ms, mapper_ms, visible_instances }
 	Dictionary get_stats() const;
 	// get_stats' times of the last update alone: get_stats counts every draw item, too much to ask each frame
@@ -376,6 +394,15 @@ private:
 		std::vector<W3DShaderKey> Keys;  // lane OCCLUDE-1: the surfaces' keys, in Materials' order
 		std::vector<Ref<ShaderMaterial>> MarkPasses, ColorPasses; // lane OCCLUDE-1: by surface; null where none (yet, or a blended surface)
 		bool HasMark = false, HasColor = false;
+		struct EmissiveLightHint
+		{
+			Vector3 localPos; // Godot model space (x, z, -y)
+			Color color;
+			float radius = 95.0f;
+			float energy = 1.6f;
+			bool flicker = false;
+		};
+		std::vector<EmissiveLightHint> EmissiveHints;
 	};
 	// One lighter version's mesh of a draw item, with the instances drawn with it this frame. Node and MM are made at its first use
 	struct LevelBatch
@@ -605,10 +632,12 @@ private:
 	std::vector<TextureSwap> PendingSwaps; // stop S-5015: Set_Build_Texture_Swaps, taken by the next add_model
 	bool PendingSelectionDecals = false; // lane SELWALL-1: Set_Build_Selection_Decals, taken by the next add_model
 	bool PendingVegetation = false; // Set_Build_Vegetation, taken by the next add_model
+	int PendingBuffPass = 0;        // Set_Build_Buff_Pass, taken by the next add_model
 	bool PendingFloor = false; // Set_Build_Floor, taken by the next add_model
 	std::vector<std::unique_ptr<Model>> Models;
 	std::vector<Instance> Instances;
 	bool ShadowReceiving = false;
+	bool EnhancedPbrEnabled = false;
 	static inline bool ShadowMapsEnabled = false;
 	static inline float ShadowPoseMargin = -1.0f;   // < 0: keep every off-screen shadow caster posed unconditionally
 	static inline bool RetailShadowMapping = false; // lane MAPCAST-1

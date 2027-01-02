@@ -354,6 +354,7 @@ var _pings: Node3D      # the ping wheel (not retail): scripts/ping_board.gd, th
 var _cheats: Node       # lane CHEAT-1: the open Cheat Mode (scripts/cheat_panel.gd): the lines, the marker and the host's panel
 var _weather_fx: Node3D # lane WEATHERFX-1: scripts/weather_fx.gd, the Enhanced look's weather of the game being played
 var _weather_fx_effects := PackedStringArray() # lane WEATHERFX-1: --weatherfx-effects=a,b,... (only these; default all)
+var _enhanced_gfx: Node3D # Enhanced Graphics Overhaul controller (scripts/enhanced_graphics.gd)
 var _godot_mods: Node3D # OpenBFME-native mod host (scripts/openbfme_mod_host.gd, e.g. Middle-earth Christmas)
 var _cheat_script := ""  # lane CHEAT-1: --cheat-script=FRAME:STEP;... (scripts/cheat_panel.gd)
 var _cheat_lobby := false # lane CHEAT-1: --cheat-lobby (the --auto lobby ticks the Rules tab's Cheat Mode box)
@@ -2240,6 +2241,8 @@ func _begin_game(message: Dictionary) -> void:
 		opts["record"] = _last_replay_path() # lane MP-2: every skirmish is recorded
 	if _pingwheel.has("hash"):
 		opts["hash_every_frame"] = true # the ping wheel's check: every logic frame's state hash, compared with a run without pings
+	if load("res://scripts/enhanced_graphics.gd").look_enhanced and (_game_options == null or _game_options.weather_fx_detail() > 0.01):
+		opts["enhanced_pbr"] = true
 	var rep: Dictionary = _world.start_new_game(opts)
 	_report = rep
 	print("GAME load: %d ms, ok=%s" % [Time.get_ticks_msec() - started, rep.ok])
@@ -2257,7 +2260,7 @@ func _begin_game(message: Dictionary) -> void:
 	_clear_load_status()
 	_on_load_progress(100)
 	_world.visible = world_was_visible
-	_enter_game(rep)
+	await _enter_game(rep) # a network game waits for its first frame there
 	if _online_spectate:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--caster-live-check="):
@@ -2530,7 +2533,11 @@ func _enter_game(rep: Dictionary) -> void:
 	add_child(_hero_notices)
 	_game_nodes.append(_hero_notices)
 	_hero_notices.setup(_shell, _hud, _audio, _campaign_flow != null and _campaign_flow.active)
-	_world.set_auto_advance(true)
+	var hold: bool = RenderingServer.get_current_rendering_driver_name() == "metal"
+	if hold:
+		_world.set_auto_advance(false) # until _start_after_first_frame
+	else:
+		_world.set_auto_advance(true)
 	_state = State.PLAYING
 	_games_started += 1
 	_report_shell_pictures("in game (%s)" % _game_kind) # lane CAMP-2
@@ -2542,6 +2549,12 @@ func _enter_game(rep: Dictionary) -> void:
 	# lane END-1: GuiFX.apt (the end screen's movie) is loaded with the game, so ShowEndGame finds it
 	var gfx: Dictionary = _shell.end_game_screen({"kind": "preload"})
 	print("GAME GuiFX for the end screen: level %d %s" % [gfx.get("level", -1), str(gfx.get("error", ""))])
+	if hold and _net_state.is_empty():
+		_start_after_first_frame() # not awaited: a mission sets up its opening scene before that frame is drawn
+	elif hold:
+		await _start_after_first_frame() # net_begin tells the others that this player has loaded
+		if _state != State.PLAYING:
+			return
 	if not _net_state.is_empty():
 		_net_begin()
 	if _wotr != null and _wotr.in_battle():
@@ -2555,6 +2568,18 @@ func _enter_game(rep: Dictionary) -> void:
 		_caster.seek_requested.connect(_caster_seek, CONNECT_DEFERRED)
 		_caster.go_live_requested.connect(_caster_go_live, CONNECT_DEFERRED)
 		_game_nodes.append(_caster)
+
+
+## The first frame on Metal builds what the loading screen's warm-up did not (seconds when the driver has no cache): the logic and the
+## player's orders start after it. A process tick, not a draw signal: it also comes in a minimised window.
+func _start_after_first_frame() -> void:
+	var hud: Node = _hud
+	var input := hud.is_processing_input()
+	hud.set_process_input(false)
+	await get_tree().process_frame
+	if _state == State.PLAYING and is_instance_valid(hud) and _hud == hud:
+		hud.set_process_input(input)
+		_world.set_auto_advance(true)
 
 
 ## lane CRASHACT-1: the game on screen for a crash report (the crash service's context: map, mode, factions)
@@ -2939,6 +2964,11 @@ func _remove_weather_fx() -> void:
 			_weather_fx.get_parent().remove_child(_weather_fx)
 		_weather_fx.free()
 	_weather_fx = null
+	if _enhanced_gfx != null and is_instance_valid(_enhanced_gfx):
+		if _enhanced_gfx.get_parent() != null:
+			_enhanced_gfx.get_parent().remove_child(_enhanced_gfx)
+		_enhanced_gfx.free()
+	_enhanced_gfx = null
 
 
 ## lane WEATHERFX-1: a new game's Enhanced weather (it draws only in Enhanced mode, scripts/weather_fx.gd)
@@ -2949,6 +2979,13 @@ func _install_weather_fx() -> void:
 	if _game_options != null and _game_options.has_method("weather_fx_detail"):
 		_weather_fx.detail = _game_options.weather_fx_detail()
 	add_child(_weather_fx)
+	_enhanced_gfx = load("res://scripts/enhanced_graphics.gd").new()
+	var terrain_node: Node3D = _world.find_child("Terrain", true, false) as Node3D if _world != null else null
+	var terrain_root: Node3D = (terrain_node.get_parent() as Node3D) if terrain_node != null and terrain_node.get_parent() is Node3D else _world
+	_enhanced_gfx.setup(_world, terrain_root, _camera, _env.environment if _env != null else null, _sun, _shadow_lighting)
+	if _game_options != null and _game_options.has_method("weather_fx_detail"):
+		_enhanced_gfx.detail = _game_options.weather_fx_detail()
+	add_child(_enhanced_gfx)
 
 
 func _remove_godot_mods() -> void:
@@ -2995,6 +3032,8 @@ func _apply_lighting(rep: Dictionary) -> void:
 	if dir.length() > 0.0001:
 		_sun.transform = Transform3D(Basis.looking_at(dir.normalized(), Vector3.UP if absf(dir.normalized().y) < 0.99 else Vector3.RIGHT), Vector3.ZERO)
 	add_child(_sun)
+	if _enhanced_gfx != null and is_instance_valid(_enhanced_gfx):
+		_enhanced_gfx.update_lighting(_sun, lit)
 
 
 func is_playing() -> bool:
@@ -4851,9 +4890,11 @@ func _net_disconnect_tick(dc: Dictionary) -> void:
 				for sl in _world.net_chat_info().get("slots", []):
 					if sl.get("local", false):
 						me = String(sl.name)
+			# (BFME2 1.06 says it in fixed English words: NetworkEditionRules)
 			var left: String = _hud.chat_text("Network:PlayerLeftGame") if _hud != null else ""
-			if not left.is_empty():
-				_world.net_disconnect_chat(left.replace("%ls", me).replace("%s", me))
+			var quit_line: String = _world.net_disconnect_quit_line(left, me)
+			if not quit_line.is_empty():
+				_world.net_disconnect_chat(quit_line)
 			_world.net_disconnect_quit()
 		elif a.kind == "chat": # lane CHAT-1: the disconnect screen's chat (RW 0x9196B9 -> sendDisconnectChat)
 			print("GAME NET disconnect chat sent: ", JSON.stringify(_world.net_disconnect_chat(String(a.text))))

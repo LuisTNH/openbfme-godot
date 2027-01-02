@@ -69,6 +69,7 @@
 #include "GameLogic/ObjectTemplateInfo.h"
 #include "GameLogic/ProductionSettings.h"
 #include "GameLogic/ObjectTypes.h"
+#include "GameLogic/System/StealthRevealNotice.h"
 
 #include <array>
 #include <atomic>
@@ -723,6 +724,11 @@ public:
 	const std::vector<UpgradeCompleteNotice> &upgradeCompleteNotices() const { return m_upgradeCompleteNotices; }
 	void noteRadarEvent(int type, const Coord3D &position, RadarEventNotice::Source source, int playerIndex);
 	const std::vector<RadarEventNotice> &radarEventNotices() const { return m_radarEventNotices; }
+	// S-2452: the reveals of hidden objects for the client's radar (GameLogic/System/StealthRevealNotice.h), as the radar events above: the last 64, read
+	// between frames, never read back by the logic, not hashed, not saved. `seq` and `frame` are set here
+	static constexpr size_t kStealthRevealNotices = 64;
+	void noteStealthReveal(StealthRevealNotice notice);
+	const std::vector<StealthRevealNotice> &stealthRevealNotices() const { return m_stealthRevealNotices; }
 	// bumped when a logic-side radar input is written (an attack frame, a script or construction notice). The HUD reads those once per
 	// logic frame and again when this changes, so a write after that frame was already sampled is not dropped, and a render frame with no write does not
 	// walk every object.
@@ -923,6 +929,8 @@ public:
 	void setScriptEventProc(ScriptEventProc proc) { m_scriptEventProc = std::move(proc); }
 	void dispatchScriptEvent(int slot, Object &self, const LuaEventArgs &args);
 	void deselectObject(Object &obj, std::uint32_t playerMask, bool affectClient);
+	// RW 0x625685 GameLogic::selectObject for one player: `createNewSelection` replaces the selection and takes the object without the selectable test
+	void selectObject(Object &obj, bool createNewSelection, Player &player);
 	unsigned long long scriptEventsWithoutDispatch() const { return m_scriptEventsWithoutDispatch; }
 	// lane NUGGET-1: LuaEventNugget's events by name (RW 0x911EDC): TheLuaScriptEvents' FindEvent (RW 0x735388) answers whether the name is an event (internal slot,
 	// scripted event, model condition or object status record); then each receiver gets the dispatch RW 0x735F53. The live game installs both; with none
@@ -1234,6 +1242,8 @@ private:
 	std::vector<UpgradeCompleteNotice> m_upgradeCompleteNotices;
 	std::uint32_t m_upgradeCompleteSeq = 0;
 	std::uint32_t m_radarEventSeq = 0;
+	std::vector<StealthRevealNotice> m_stealthRevealNotices; ///< S-2452: oldest first, at most kStealthRevealNotices
+	std::uint32_t m_stealthRevealSeq = 0;
 	std::uint32_t m_radarLogicWrites = 0; // see noteRadarLogicWrite
 	ObjectClientHooks *m_clientHooks = nullptr;
 	ObjectCreatedProc m_objectCreatedProc;

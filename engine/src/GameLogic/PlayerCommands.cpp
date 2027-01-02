@@ -9,6 +9,7 @@
 #include "Common/Thing/ThingTemplate.h"
 #include "GameLogic/Object/Object.h"
 #include "GameLogic/ObjectTemplateInfo.h"
+#include "GameNetwork/NetworkEditionRules.h"
 
 #include <algorithm>
 
@@ -65,6 +66,10 @@ bool createTeam(GameLogic &logic, const GameMessage &m, int n)
 // object leaves every squad (RW 0x6AABE0) and joins squad n (RW 0x8DB030)
 bool addToTeam(GameLogic &logic, const GameMessage &m, int n)
 {
+	if (!NetworkEditionRules::addToTeamMessages(logic.edition()))
+	{
+		return false; // BFME2 has no such message: the dispatcher counts it as not executed
+	}
 	Player *p = issuer(logic, m);
 	if (!p)
 	{
@@ -116,14 +121,16 @@ bool selectTeam(GameLogic &logic, const GameMessage &m, int n)
 	{
 		return false;
 	}
-	std::vector<ObjectID> &sel = p->selection();
-	sel.clear();
+	p->selection().clear();
 	pruneMissing(logic, p->hotkeySquad(n));
+	bool createNewSelection = true;
 	for (ObjectID id : p->hotkeySquad(n))
 	{
 		if (live(logic, id))
 		{
-			sel.push_back(id);
+			logic.selectObject(*logic.findObjectByID(id), createNewSelection, *p); // RW 0x6AD65F: only the first one starts the selection. affectClient is 0: the HUD selects
+			// every live member itself (RW 0x83D04E), so of several structures in one group it shows them all and an order takes the first, as in retail
+			createNewSelection = false;
 		}
 	}
 	return true;
@@ -140,9 +147,16 @@ bool addTeam(GameLogic &logic, const GameMessage &m, int n)
 	pruneMissing(logic, p->hotkeySquad(n));
 	for (ObjectID id : p->hotkeySquad(n))
 	{
-		if (live(logic, id) && std::find(sel.begin(), sel.end(), id) == sel.end())
+		if (live(logic, id))
 		{
-			sel.push_back(id);
+			// TARGET FACT: RW 0x6AD6F3 puts the id itself on the selection (a structure as well; RW 0x8DB030 appends without a look at the list), then
+			// RW 0x6AD70E selects the object: a member that was selected before is on retail's list twice. DIVERGENCE, not ported: the port's list names an
+			// object once, here and in GameLogic::selectObject
+			if (std::find(sel.begin(), sel.end(), id) == sel.end())
+			{
+				sel.push_back(id);
+			}
+			logic.selectObject(*logic.findObjectByID(id), false, *p);
 		}
 	}
 	return true;

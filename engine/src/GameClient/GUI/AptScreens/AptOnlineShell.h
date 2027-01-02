@@ -203,7 +203,7 @@ protected:
 	int setupFlags() const override { return 0x200001F0; } // lane ONLINE-5: RW 0x9AF464 (BFME2 0x5A5BC7's 0x200001F0)
 	bool applySlotHero(int slot, const CreateAHeroHero *hero) override;
 	void onKickPlayer(const std::string &argument) override;
-	void onChatSend(const std::u16string &text) override;
+	bool onChatSend(const std::u16string &text) override;
 	UnicodeString chatPlayerNote(int slot, Color *color) const override { return pingText(slot, color); } // lane ONLINEMENU-1
 	bool showChat() const override;
 	const SkirmishGameInfo *previewGame() const override;
@@ -267,6 +267,7 @@ private:
 	void fillMotd();
 	// open play
 	void fillGamesList();
+	void offerJoinGame(); ///< the page's Join Game button follows the selected game
 	void fillCreateEntries();
 	void fillJoinEntries();
 	void sortBy(int column);
@@ -320,6 +321,8 @@ private:
 	std::string m_joinDetails;
 	bool m_detailsShown = false, m_detailsHot = false, m_detailsPressed = false;
 	std::string m_clipboard;
+	std::vector<bool> m_rowFull;       ///< a row of a staging game without an open slot
+	bool m_joinOffered = false;        ///< the page's Join Game button is enabled (RotWK + 0x4C0, BFME1 + 0x1D4)
 	std::vector<bool> m_rowOtherBuild; ///< lane JOINVER-1: a row of a game of another build (greyed: it cannot be joined)
 	void decorateAll(GadgetDrawList &out);
 	std::array<std::string, kConnectionGrid * kConnectionGrid> m_gridFrames; ///< each cell's frame as last drawn (tests)
