@@ -291,6 +291,14 @@ TEST_CASE("map settings: an object starts in the stance its map names and keeps 
 	w.load();
 	CHECK(w.result.initialStancesApplied == 4);
 	CHECK(w.result.unportedKeys.count("objectInitialStance") == 0);
+	// a number that is no stance is named, once for each object that could have taken it
+	const std::vector<std::string> errors = w.logic->report().errors;
+	for (const char *text : { "map object Sentry: objectInitialStance 6 is no stance (0 .. 5)", "map object Sentry: objectInitialStance -1 is no stance (0 .. 5)" })
+	{
+		CAPTURE(text);
+		CHECK(std::count(errors.begin(), errors.end(), text) == 1);
+	}
+	CHECK(std::count_if(errors.begin(), errors.end(), [](const std::string &e) { return e.find("objectInitialStance") != std::string::npos; }) == 2);
 	for (size_t i = 0; i < std::size(cases); ++i)
 	{
 		CAPTURE(cases[i].value);

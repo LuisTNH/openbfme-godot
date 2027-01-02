@@ -80,13 +80,19 @@ void applyMapProperties(Object &obj, const Dict &properties, MapObjectLoopResult
 	{
 		obj.getAIUpdateInterface()->setAttitude(aggressiveness);
 	}
-	// RW 0x695B61 .. 0x695B93: objectInitialStance -> the stances module (RW 0x8620DD). 0 is the stance it has already; a number that is no stance is left out
-	// (retail would read past its template's entries)
+	// RW 0x695B61 .. 0x695B93: objectInitialStance -> the stances module (RW 0x8620DD). 0 is the stance it has already; a number that is no stance is reported and
+	// left out (retail would read past its template's entries)
 	const int stance = properties.getInt("objectInitialStance", &exists);
-	StancesBehavior *const stances = exists && stance >= 0 && stance < STANCE_COUNT ? StancesBehavior::of(obj) : nullptr;
-	if (stances && stances->setStance((StanceType)stance, "map:RW_695B93"))
+	if (StancesBehavior *const stances = exists ? StancesBehavior::of(obj) : nullptr)
 	{
-		++result.initialStancesApplied;
+		if (stance < 0 || stance >= STANCE_COUNT)
+		{
+			obj.logic().reportError("map object " + obj.getTemplate()->getName() + ": objectInitialStance " + std::to_string(stance) + " is no stance (0 .. 5)");
+		}
+		else if (stances->setStance((StanceType)stance, "map:RW_695B93"))
+		{
+			++result.initialStancesApplied;
+		}
 	}
 	// lane SCRIPT-2: RW 0x695C43 .. 0x695D19, each when the dict has the key (Object::setScriptStatus, RW 0x69317D). objectTargetable's drawable part (vslot 0x34)
 	// is the client's
