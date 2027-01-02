@@ -21,17 +21,21 @@
 #include "GameLogic/LivingWorld/LivingWorldData.h"
 #include "GameLogic/Module/BloodthirstyUpdate.h"
 #include "GameLogic/AI/AIWorld.h"
+#include "GameLogic/Economy.h"
 #include "GameLogic/ExperienceWorld.h"
 #include "GameLogic/Module/PortalModules.h"
 #include "GameLogic/Object/RetailObjectWorld.h"
 #include "GameLogic/Object/ExperienceTracker.h"
 #include "GameLogic/ObjectFilter.h"
 #include "GameLogic/ObjectFilterMatch.h"
+#include "GameClient/LiveGame.h"
+#include "GameClient/MapObjectDrawables.h"
 #include "GameClient/UnitVoiceResponse.h"
 #include "GameEngineDevice/Win32Device/Common/Win32BIGFileSystem.h"
 #include "GameLogic/Module/LogicModules.h"
 #include "GameLogic/Module/SpecialPowerModules.h"
 #include "GameLogic/Object/PartitionManager.h"
+#include "GameLogic/System/TerrainResourceManager.h"
 #include "Libraries/WWVegas/WW3D2/assetmgr.h"
 #include "Libraries/WWVegas/WW3D2/textureloader.h"
 
@@ -681,14 +685,9 @@ TEST_CASE("bfme1 isolation: BFME2 and RotWK still validate Living World fields")
 	}
 }
 
-TEST_CASE("bfme1 isolation retail: installed BFME1 object world loads without aborted files")
+// the archives of a BFME1 installation, in the game's order
+static void mountBfme1(Win32BIGFileSystem &fs, const char *install)
 {
-	const char *install = std::getenv("BFME1_INSTALL");
-	if (!install || !*install)
-	{
-		retailtest::printSkip("BFME1 object loading (BFME1_INSTALL unset)");
-		return;
-	}
 	const std::filesystem::path root = std::filesystem::u8path(install);
 	std::vector<std::string> names;
 	for (const auto &entry : std::filesystem::recursive_directory_iterator(root))
@@ -701,7 +700,6 @@ TEST_CASE("bfme1 isolation retail: installed BFME1 object world loads without ab
 		std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char value) { return std::tolower(value); });
 		if (extension == ".big") names.push_back(entry.path().lexically_relative(root).u8string());
 	}
-	Win32BIGFileSystem fs;
 	std::string error;
 	for (const auto &name : BFMEArchiveLoadOrder(names))
 	{
@@ -709,6 +707,19 @@ TEST_CASE("bfme1 isolation retail: installed BFME1 object world loads without ab
 		REQUIRE_MESSAGE(archive, error);
 		fs.mountArchive(std::move(archive), name, false);
 	}
+}
+
+TEST_CASE("bfme1 isolation retail: installed BFME1 object world loads without aborted files")
+{
+	const char *install = std::getenv("BFME1_INSTALL");
+	if (!install || !*install)
+	{
+		retailtest::printSkip("BFME1 object loading (BFME1_INSTALL unset)");
+		return;
+	}
+	Win32BIGFileSystem fs;
+	mountBfme1(fs, install);
+	std::string error;
 	REQUIRE(isBfme1Data(fs));
 	RetailObjectWorld world(fs);
 	REQUIRE_MESSAGE(world.load(&error), error);
@@ -720,6 +731,46 @@ TEST_CASE("bfme1 isolation retail: installed BFME1 object world loads without ab
 	CHECK(world.things().findTemplate("GondorCastleUpgrade") != nullptr);
 	CHECK(world.things().findTemplate("MinisWallAUpgrade") != nullptr);
 	std::printf("BFME1 object loading: %zu templates, %zu errors\n", world.things().templateCount(), world.report().errors.size());
+}
+
+TEST_CASE("bfme1 isolation retail: a BFME1 game has no resource grid, which BFME1 does not know, and is saved and loaded without one")
+{
+	const char *install = std::getenv("BFME1_INSTALL");
+	if (!install || !*install)
+	{
+		retailtest::printSkip("BFME1 resource grid (BFME1_INSTALL unset)");
+		return;
+	}
+	Win32BIGFileSystem fs;
+	mountBfme1(fs, install);
+	std::string error;
+	REQUIRE(isBfme1Data(fs));
+	RetailObjectWorld world(fs);
+	REQUIRE_MESSAGE(world.load(&error), error);
+	ArchiveW3DFileSource source(fs);
+	WW3DAssetManager assets(source);
+	MapObjectOptions options;
+	REQUIRE_MESSAGE(MapObjectGameData::load(fs, options, &error), error);
+	REQUIRE_MESSAGE(MapObjectGameData::loadPlayerTemplates(fs, options, &error), error);
+	REQUIRE_MESSAGE(MapCreationHooks::load(fs, options.creationScripts, &error), error);
+	LiveGame game(world, fs, assets, options);
+	LiveGame::Options o;
+	o.mapName = "map mp east rohan";
+	REQUIRE_MESSAGE(game.load(o, &error), error);
+	GameLogic &logic = game.logic();
+	TerrainResourceManager &grid = logic.economy().resources();
+	CHECK(logic.economy().settings().terrainResourceCellSize == 0.0f);
+	CHECK_FALSE(grid.hasGrid());
+	CHECK(grid.claimants().empty());
+	// a script's MAP_SWITCH_BORDER builds none either
+	CHECK(logic.partitionCellSize() == 0.0f);
+	XferSave saved;
+	grid.xfer(saved);
+	XferLoad load(saved.data());
+	grid.xfer(load);
+	grid.finishLoad();
+	CHECK(load.atEnd());
+	CHECK_FALSE(grid.hasGrid());
 }
 
 TEST_CASE("bfme1 isolation: S-5017 names BFME1 mode's inferences and is registered")
