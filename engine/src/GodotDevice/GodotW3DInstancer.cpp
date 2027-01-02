@@ -1,6 +1,7 @@
 // OpenBFME. GPL-3.0.
 
 #include "GodotDevice/GodotLoadProfile.h"
+#include "GodotDevice/FlatGreyShimmer.h"
 #include "GodotDevice/GodotGammaComposite.h"
 #include "GodotDevice/GodotGlowEffect.h"
 #include "GodotDevice/GodotW3DInstancer.h"
@@ -1326,6 +1327,7 @@ std::shared_ptr<W3DInstancer::MeshGpu> W3DInstancer::build_mesh(const MeshModelC
 			}
 		};
 		Accum iceAcc, fireAcc, runeAcc, addAcc;
+		bool addAccOpaque = false; // addAcc holds samples of a surface that does not add
 		const size_t nSurf = std::min(d.Surfaces.size(), gpu->Materials.size());
 		for (size_t si = 0; si < nSurf; ++si)
 		{
@@ -1396,6 +1398,7 @@ std::shared_ptr<W3DInstancer::MeshGpu> W3DInstancer::build_mesh(const MeshModelC
 				const float emPeak = std::max(emVec.x, std::max(emVec.y, emVec.z));
 				if ((isAdd && cmax > 0.30f) || emPeak > 0.30f)
 				{
+					addAccOpaque = addAccOpaque || !isAdd;
 					addAcc.add(gp, isAdd ? r : std::max(r * emVec.x, emVec.x), isAdd ? g : std::max(g * emVec.y, emVec.y), isAdd ? b : std::max(b * emVec.z, emVec.z));
 				}
 				else if (!d.Skin && hasUV && sat > 0.22f)
@@ -1445,7 +1448,12 @@ std::shared_ptr<W3DInstancer::MeshGpu> W3DInstancer::build_mesh(const MeshModelC
 			h.flicker = flicker;
 			gpu->EmissiveHints.push_back(h);
 		};
-		emitHint(addAcc, 2, 130.0f, 2.9f, true, Color(1.0f, 0.85f, 0.65f));
+		const Vector3 addSize = addAcc.maxP - addAcc.minP;
+		const Vector3 addColor = addAcc.colSum / (float)std::max(addAcc.count, 1);
+		if (addAccOpaque || !isFlatGreyShimmer(addSize.x, addSize.y, addSize.z, addColor.x, addColor.y, addColor.z))
+		{
+			emitHint(addAcc, 2, 130.0f, 2.9f, true, Color(1.0f, 0.85f, 0.65f));
+		}
 		emitHint(iceAcc, 2, 165.0f, 3.4f, false, Color(0.20f, 0.70f, 1.0f));
 		emitHint(fireAcc, 2, 135.0f, 2.8f, true, Color(1.0f, 0.52f, 0.14f));
 		emitHint(runeAcc, 2, 115.0f, 2.4f, true, Color(0.22f, 1.0f, 0.38f));
@@ -1768,6 +1776,9 @@ int64_t W3DInstancer::build_model(const String &model_name)
 	report["draw_items"] = (int64_t)model->Draws.size();
 	report["surfaces"] = (int64_t)surfaces;
 	report["fx_surfaces"] = (int64_t)fxSurfaces;
+	int64_t emissiveLights = 0; // the lamps Enhanced mode gives this model (MeshGpu::EmissiveHints)
+	for (const DrawItem &d : model->Draws) emissiveLights += (int64_t)d.Mesh->EmissiveHints.size();
+	report["emissive_lights"] = emissiveLights;
 	// Every acceptance stop this model uses, by id: { count = covered vertices / surfaces, hits = messages, messages }. Also in the notes
 	// and in get_warnings(); the ids are registered in docs/STOPS.md.
 	Dictionary stops;
