@@ -4,6 +4,7 @@
 #include "Common/BfmeGame.h"
 #include "GodotDevice/GodotGammaComposite.h"
 #include "GodotDevice/GodotMapTerrain.h"
+#include "GodotDevice/GodotPackedTexture.h"
 #include "GodotDevice/GodotShaderBudget.h"
 
 #include "Common/ArchiveFileSystem.h"
@@ -89,6 +90,14 @@ std::string lowerStr(std::string s)
 		c = (char)std::tolower((unsigned char)c);
 	}
 	return s;
+}
+
+// Where the install keeps a map texture as a .dds: under the compiled folders' two letters, in BFME1 (docs/BFME1.md) in the flat art\textures
+std::string mapTexturePath(RetailFileSystem &fs, const std::string &name)
+{
+	const std::string compiled = W3D_Compiled_Texture_Path(name);
+	const bool flatLayout = fs.archive_fs() && isBfme1Data(*fs.archive_fs());
+	return flatLayout ? "art\\textures" + compiled.substr(compiled.find_last_of('\\')) : compiled;
 }
 
 // lane RENDER-4 (S-1650): the lookup texture of a LookupTablePostEffect as the 32^3 volume. The name (the chunk's LookupTexture, e.g.
@@ -304,10 +313,10 @@ Ref<Texture2D> MapTerrainBuilder::loadTexture(RetailFileSystem &fs, const std::s
 			return tex;
 		}
 	}
-	// BFME keeps textures compiled under a two-letter folder (W3D_Compiled_Texture_Path): usually DDS, but some
+	// BFME keeps textures compiled under a two-letter folder (mapTexturePath): usually DDS, but some
 	// are a colour JPG with a separate PNG that carries the alpha (e.g. TRWagonTraveled, TSCracks02). Loose
 	// art\textures and the terrain archive are checked next.
-	const std::string dds = W3D_Compiled_Texture_Path(name);
+	const std::string dds = mapTexturePath(fs, name);
 	const std::string stem = dds.substr(0, dds.size() - 4);
 	auto readImage = [&](const std::string &path, Ref<Image> &image) -> bool {
 		std::vector<uint8_t> bytes;
@@ -322,10 +331,9 @@ Ref<Texture2D> MapTerrainBuilder::loadTexture(RetailFileSystem &fs, const std::s
 		memcpy(buffer.ptrw(), bytes.data(), bytes.size());
 		image.instantiate();
 		const std::string ext = path.substr(path.size() - 4);
-		Error err = ext == ".dds" ? image->load_dds_from_buffer(buffer)
-			: ext == ".jpg" ? image->load_jpg_from_buffer(buffer)
+		Error err = ext == ".jpg" ? image->load_jpg_from_buffer(buffer)
 			: ext == ".png" ? image->load_png_from_buffer(buffer)
-			: image->load_tga_from_buffer(buffer);
+			: decodeRetailTexture(image, buffer, ext == ".dds");
 		if (err != OK || image->is_empty())
 		{
 			errors.push_back(toGodot("could not decode texture " + path));
