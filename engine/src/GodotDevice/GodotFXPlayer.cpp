@@ -5,8 +5,10 @@
 #include "GodotDevice/GodotShaderWarmup.h"
 #include "GodotDevice/GodotShaderBudget.h"
 
+#include "GodotDevice/GodotPackedTexture.h"
 #include "GodotDevice/GodotRetailFileSystem.h"
 #include "GodotDevice/GodotW3DMaterial.h"
+#include "Common/BfmeGame.h"
 #include "GameClient/FXLightCull.h"
 #include "GameClient/ParticleTexture.h"
 #include "Libraries/WWVegas/WW3D2/fxshadergen.h"
@@ -883,7 +885,7 @@ Ref<Texture2D> FXPlayer::decodeTexture(const std::string &name, std::string &mis
 		return ImageTexture::create_from_image(white);
 	}
 	ArchiveFileSystem &fs = *m_fs->archive();
-	const ParticleTextureResolution res = ResolveParticleTexture(name, [&](const std::string &p) { return fs.doesFileExist(p); });
+	const ParticleTextureResolution res = ResolveParticleTexture(name, [&](const std::string &p) { return fs.doesFileExist(p); }, isBfme1Data(fs));
 	if (!res.Found)
 	{
 		missing = name;
@@ -909,8 +911,8 @@ Ref<Texture2D> FXPlayer::decodeTexture(const std::string &name, std::string &mis
 			Error err = FAILED;
 			switch (res.Kind)
 			{
-			case ParticleTextureResolution::DDS: err = image->load_dds_from_buffer(buffer); break;
-			case ParticleTextureResolution::TGA: err = image->load_tga_from_buffer(buffer); break;
+			case ParticleTextureResolution::DDS: err = decodeRetailTexture(image, buffer, true); break;
+			case ParticleTextureResolution::TGA: err = decodeRetailTexture(image, buffer, false); break;
 			case ParticleTextureResolution::JPG: err = image->load_jpg_from_buffer(buffer); break;
 			default: break;
 			}
