@@ -81,3 +81,28 @@ TEST_CASE("teamunits1: one live infantry makes TEAM_HAS_UNITS true, next to a to
 	CHECK(f.hasUnits());
 	CHECK(f.radarEvents() == 1);
 }
+
+TEST_CASE("TEAM_HAS_UNITS asks every instance of the prototype, and only the running team when that one has the name (RW 0x7E9F44)")
+{
+	TeamUnitsFx f;
+	TeamFactory &teams = f.g.lw.players.teams();
+	TeamPrototype *raid = teams.initTeam("Raid", f.g.lw.players.findPlayerWithName("Alice"), false);
+	const auto has = [&](const char *name) { return ScriptConditions::evaluate(f.g.engine(), cond("TEAM_HAS_UNITS", { sp(3, name) })); };
+	CHECK_FALSE(has("Alice/Raid")); // no instance
+	Team *older = teams.createTeam(raid, true);
+	REQUIRE(f.g.lw.make("TUInfantry", older));
+	Team *newer = teams.createTeam(raid, false); // still being made: no member
+	REQUIRE(raid->getNewestTeam() == newer);
+	CHECK(has("Alice/Raid"));
+	CHECK_FALSE(has("Alice/Nobody"));
+
+	// a team's own conditions (its generic scripts, its production condition): the plain name is that team alone, the full name every one (the strings are
+	// compared as they are)
+	const auto asked = [&](const char *name, Team *by) {
+		const ScriptEngine::ThisTeamScope scope(f.g.engine(), by);
+		return has(name);
+	};
+	CHECK_FALSE(asked("Raid", newer));
+	CHECK(asked("Raid", older));
+	CHECK(asked("Alice/Raid", newer));
+}

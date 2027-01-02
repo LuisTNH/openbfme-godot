@@ -1119,25 +1119,37 @@ bool ScriptConditions::evaluate(ScriptEngine &engine, const ScriptCondition &c)
 		// lane CAMP-1: + 0x128 is Team::hadMembers (set when an object first joins; S-1365 for the active / creation steps of RW 0x7A208C)
 		return tm->hadMembers() && !teamHasAnyUnits(*tm);
 	}
-	case TEAM_HAS_UNITS: // RW 0x7E9F44: any instance of the prototype with a unit (RW 0x7A07D8)
+	case TEAM_HAS_UNITS: // RW 0x7E9F44 (BFME2 alike)
 	{
-		const Team *tm = team(engine, param(c, 0).stringValue);
-		if (!tm)
-		{
-			return false;
-		}
 		// TEAMUNITS-1: RW 0x7A07D8 Team::hasAnyUnits (donor Open-BFME-2 Team.cpp (Team::hasAnyUnits), BFME2 0x79DEC4, same shape: both editions): a
 		// member counts when it is not dead (+ 0x458 bit 0), not DESTROYED (+ 0x94 bit 0) and its template is not STRUCTURE (KindOf 7, + 0x108 bit 7),
 		// PROJECTILE (25, + 0x108 & 0x2000000) or IGNORE_FOR_VICTORY (148, + 0x11A & 0x10). Not teamHasAnyUnits above (RW 0x7A0956, another filter)
-		for (const Object *o : members(*tm))
+		const auto hasUnits = [](const Team &t) {
+			const std::vector<Object *> all = members(t);
+			return std::any_of(all.begin(), all.end(), [](const Object *o) {
+				return !o->isEffectivelyDead() && !o->isDestroyed() && !isKindOfName(*o, "STRUCTURE") && !isKindOfName(*o, "PROJECTILE") &&
+					!isKindOfName(*o, "IGNORE_FOR_VICTORY");
+			});
+		};
+		const std::string &name = param(c, 0).stringValue;
+		TeamFactory &teams = logic.players().teams();
+		// one team: "<This Team>" (RW 0x7E9F8E), or the running team when its prototype has the very name (RW 0x7E9FAC .. 0x7E9FDF)
+		const Team *own = engine.thisTeam() ? engine.thisTeam() : teams.findTeamByID(engine.conditionTeam());
+		if (name != "<This Team>" && own && own->getPrototype() && own->getPrototype()->getName() == name)
 		{
-			if (!o->isEffectivelyDead() && !o->isDestroyed() && !isKindOfName(*o, "STRUCTURE") && !isKindOfName(*o, "PROJECTILE") &&
-				!isKindOfName(*o, "IGNORE_FOR_VICTORY"))
-			{
-				return true;
-			}
+			return hasUnits(*own);
 		}
-		return false;
+		// else every instance of the prototype (RW 0x7E9FEB .. 0x7EA01B, from + 0x334): a team still being made, or one with only its dead, does not hide the
+		// others. INFERENCE: a plain name is the current side's and a team reference answers first, as in the other team conditions (RW 0x759FDA); retail's
+		// lookup here (RW 0x7A527E) does neither, and whether its map loader completed the name before is not traced
+		const std::pair<std::string, std::string> q = engine.qualify(name);
+		if (name != "<This Team>" && !engine.teamReferences().count(q))
+		{
+			const TeamPrototype *proto = teams.findTeamPrototype(q.first, q.second);
+			return proto && std::any_of(proto->teams().begin(), proto->teams().end(), [&](const Team *t) { return hasUnits(*t); });
+		}
+		const Team *tm = team(engine, name);
+		return tm && hasUnits(*tm);
 	}
 	case TEAM_HAS_FEWER_THAN_X_UNITS_WITH_KINDOF: // RW 0x7EB894 (jump table 0x7ED414 + (170 - 5) * 4) -> RW 0x7E6A0C (team, count, kindOf)
 	{
