@@ -18,8 +18,6 @@
 #include "Common/Upgrade.h"
 #include "GameLogic/Module/StancesBehavior.h"
 
-#include <sstream>
-
 namespace
 {
 // the property keys of RW 0x695A06 whose effect is not applied here (the list of GameClient/MapObjectDrawables.cpp, S-110)
@@ -131,33 +129,6 @@ void applyMapProperties(Object &obj, const Dict &properties, MapObjectLoopResult
 	}
 }
 
-// RW 0x6946D0 .. 0x69470C -> 0x693A9A: objectUpgradesList, names split at white space. A HORDE (RW 0x693AC6: tt + 0x115 & 0x20) none of whose men has the upgrade
-// gives it to itself and to all of them; every other object gets it itself (RW 0x69388B)
-void applyUpgradesList(Object &obj, const Dict &properties, MapObjectLoopResult &result)
-{
-	static const int kHorde = ObjectTemplateInfoBuilder::kindOfIndex("HORDE");
-	const bool isHorde = kHorde >= 0 && obj.isKindOf((unsigned)kHorde);
-	ContainModuleInterface *const contain = obj.getContain();
-	HordeContainInterface *const horde = isHorde && contain ? contain->getHordeContainInterface() : nullptr;
-	std::istringstream names(properties.getAsciiString("objectUpgradesList"));
-	for (std::string name; names >> name;)
-	{
-		const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(name) : nullptr;
-		if (!u || (isHorde && (!horde || horde->hasMemberWithUpgrade(*u))))
-		{
-			continue;
-		}
-		if (horde)
-		{
-			horde->giveUpgrade(u, true);
-		}
-		else
-		{
-			obj.giveUpgrade(u);
-		}
-		++result.upgradesGranted;
-	}
-}
 } // namespace
 
 MapObjectLoopResult MapObjectLoop::create(GameLogic &logic, const LoadedMap &map, const MapObjectDrawables &classified, const AfterCreate &afterCreate)
@@ -262,7 +233,7 @@ MapObjectLoopResult MapObjectLoop::create(GameLogic &logic, const LoadedMap &map
 			{
 				const Dict &properties = map.chunks.objects.at(result.objectIndices[i]).m_properties;
 				obj->friend_onMapPlacement(&properties);
-				applyUpgradesList(*obj, properties, result);
+				result.upgradesGranted += obj->giveUpgradesList(properties.getAsciiString("objectUpgradesList")); // RW 0x6946D0 .. 0x69470C
 			}
 		}
 	}

@@ -268,6 +268,9 @@ public:
 	// RW 0x694FB4 (BFME2 0x694759 the same): gains the levels up to `level` without feedback; an object already above it keeps its own. The men of its horde gain
 	// one level each time too (contain slot 0xC4)
 	void raiseToLevel(int level);
+	// RW 0x693A9A: the upgrades named in `names`, split at white space. A HORDE (RW 0x693AC6: tt + 0x115 & 0x20) none of whose men has the upgrade gives it to
+	// itself and to all of them; every other object gets it itself (RW 0x69388B). Returns how many were given
+	size_t giveUpgradesList(const std::string &names);
 	// RW + 0x49C: the "gained a veterancy level" flags the kills collect (RW 0x695582)
 	std::uint8_t experienceFlags() const { return m_experienceFlags; }
 	bool hasBeenScored() const { return m_scored; }

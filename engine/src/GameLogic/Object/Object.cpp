@@ -82,6 +82,7 @@
 #include "GameLogic/Object/ExperienceTracker.h"
 #include "GameLogic/Module/HeroAbilityModules.h"
 
+#include <sstream>
 #include <cstring>
 #include <variant>
 #include <stdexcept>
@@ -2600,6 +2601,33 @@ void Object::raiseToLevel(int level)
 	{
 		men->gainMemberLevel();
 	}
+}
+
+size_t Object::giveUpgradesList(const std::string &names)
+{
+	static const int kHorde = ObjectTemplateInfoBuilder::kindOfIndex("HORDE");
+	const bool isHorde = kHorde >= 0 && isKindOf((unsigned)kHorde);
+	HordeContainInterface *const men = isHorde && getContain() ? getContain()->getHordeContainInterface() : nullptr;
+	size_t given = 0;
+	std::istringstream list(names);
+	for (std::string name; list >> name;)
+	{
+		const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(name) : nullptr;
+		if (!u || (isHorde && (!men || men->hasMemberWithUpgrade(*u))))
+		{
+			continue;
+		}
+		if (men)
+		{
+			men->giveUpgrade(u, true);
+		}
+		else
+		{
+			giveUpgrade(u);
+		}
+		++given;
+	}
+	return given;
 }
 
 Object *Object::getHordeObject(bool alsoProducer) const

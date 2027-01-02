@@ -364,9 +364,9 @@ std::int32_t counterMath(std::int32_t lhs, int op, std::int32_t rhs, ScriptEngin
 // &point, no group destination)) and the object's goal reserved there (RW 0x68B3AB -> 0x8E28AC); the adjustment writes the running y (and the z the
 // layer is taken from: the spawn's at a row's start, else the last placement's ground height).
 // INFERENCE / NOT PORTED (S-1186): the transport (teamTransport, + 0x22C) and its loading, teamStartsFull (+ 0x234), the reinforcement origin (+ 0x230:
-// the units start at the spawn here, so no group move follows; RW 0x7C8D12 .. 0x7C8D70), a horde's own upgrade / level slots (RW 0x68C866 0xB4 / 0xB8,
-// 0x694BF8 0xC4: the object's own paths run). The port's host places the object when it makes it, so an adjusted object is placed a second time (retail's
-// RW 0x6D165E makes it unplaced and places it once); the adjustment needs the pathfinder's map (AIWorld::mapReady, a port guard)
+// the units start at the spawn here, so no group move follows; RW 0x7C8D12 .. 0x7C8D70). The port's host places the object when it makes it, so an
+// adjusted object is placed a second time (retail's RW 0x6D165E makes it unplaced and places it once); the adjustment needs the pathfinder's map
+// (AIWorld::mapReady, a port guard)
 void createReinforcements(ScriptEngine &engine, const char *action, const std::string &teamName, const std::string &locationName, bool atUnit)
 {
 	GameLogic &logic = engine.logic();
@@ -470,34 +470,8 @@ void createReinforcements(ScriptEngine &engine, const char *action, const std::s
 				cur.z = logic.getGroundHeight(cur.x, cur.y); // RW 0x7C88F5: the host placed the object there
 			}
 			obj->friend_onBuildComplete();
-			size_t at = 0;
-			while (at < upgrades.size())
-			{
-				while (at < upgrades.size() && std::isspace((unsigned char)upgrades[at]))
-				{
-					++at;
-				}
-				size_t end = at;
-				while (end < upgrades.size() && !std::isspace((unsigned char)upgrades[end]))
-				{
-					++end;
-				}
-				if (end > at)
-				{
-					if (const UpgradeTemplate *u = Player::resolveUpgrade(upgrades.substr(at, end - at), false))
-					{
-						obj->giveUpgrade(u);
-					}
-				}
-				at = end;
-			}
-			if (ExperienceTracker *xp = obj->getExperienceTracker())
-			{
-				if (xp->getRank() != level)
-				{
-					xp->gainExpForLevel(level - xp->getRank(), false, false);
-				}
-			}
+			obj->giveUpgradesList(upgrades); // RW 0x7C892B -> 0x693A9A
+			obj->raiseToLevel(level);        // RW 0x7C8935 -> 0x694FB4
 		}
 		if (lastMade)
 		{
