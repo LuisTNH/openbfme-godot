@@ -209,9 +209,9 @@ public:
 		m_env.fileSystem = fs;
 		if (fs && isBfme1Data(*fs))
 		{
-			// community PR #36: BFME1's GameData has no TerrainResourceCellSize (its farms have a fixed income, no circular farm grid); a 1.0 cell stands
-			// in. INFERENCE (S-5017)
-			m_state.values.terrainResourceCellSize = 1.0f;
+			// community PR #36: BFME1's farms have a fixed income; neither its program nor its data names TerrainResourceManager or TerrainResourceBehavior.
+			// 0: a BFME1 game builds no resource grid (LiveGame::load)
+			m_state.values.terrainResourceCellSize = 0.0f;
 			m_state.seen |= SEEN_CELL;
 		}
 		RegisterRecordingBlockStubs(m_env.blocks, m_recorder, { "GameData" }, StubExtent::LenientAfterEnd);

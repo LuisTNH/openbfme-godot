@@ -405,6 +405,9 @@ bool LiveGame::load(const Options &options, std::string *error)
 	// lane BFME2MODE-0: the edition is the mounted data's (BFME2 1.06 alone under OPENBFME_EDITION=bfme2), never an option
 	m_logic->setEdition(isBfme2Data(m_fs) ? GameEdition::BFME2_106 : GameEdition::RotWK201);
 	m_logic->economy().initAllCommandPoints();
+	// BFME1 has no TerrainResourceManager (EconomySettings): without a grid it holds nothing, and the state hash, which a network game takes on every frame,
+	// has no cells to read
+	if (!isBfme1Data(m_fs))
 	{
 		PathfinderResourceTerrain resourceTerrain;
 		if (!resourceTerrain.build(m_fs, m_terrain, m_map.heightMap, m_map.chunks, error))
@@ -449,7 +452,8 @@ bool LiveGame::load(const Options &options, std::string *error)
 	m_shroud = std::make_unique<ShroudManager>(*m_logic);
 	m_shroud->init(m_vision.partitionCellSize, m_vision.unlookPersistFrames);
 	m_logic->taint().init(m_vision.partitionCellSize); // lane TAINTAREA-1: GameLogic::init RW 0x62CFEF (the same GameData cell size, RW 0xAD5660)
-	m_logic->setPartitionCellSize(m_vision.partitionCellSize); // MAP_SWITCH_BORDER: the resource grid's cell size at a switch (GlobalData + 0xD4, RW 0x680E9B)
+	// MAP_SWITCH_BORDER: the resource grid's cell size at a switch (GlobalData + 0xD4, RW 0x680E9B); BFME1 has no such grid
+	m_logic->setPartitionCellSize(isBfme1Data(m_fs) ? 0.0f : m_vision.partitionCellSize);
 	m_shroud->setDisplayLevels(m_vision.clearAlpha, m_vision.fogAlpha, m_vision.shroudAlpha);
 	m_shroud->setDisplayed(options.start != nullptr || options.campaign); // playable single-player maps retain unexplored shroud; bare viewers opt out
 	{

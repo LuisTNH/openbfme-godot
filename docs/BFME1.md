@@ -165,7 +165,8 @@ BFME1 support never changes RotWK / BFME2 behaviour (community PR #36 review). `
   the binary's, so RotWK data still fails on these fields as retail does. Value-level differences (AudioEvent `Control` names, special power
   `Enum` names, particle priorities, OCL dispositions, command points) ask `INI::bfme1Data()`.
 - **Simulation:** differences ask the template (`ThingTemplate::bfme1Data()`, set by a ThingFactory built for BFME1 data): the vision default,
-  build plots under their occupant, the castle flags. A RotWK game's state hash and saves are unchanged.
+  build plots under their occupant, the castle flags. BFME1 has no TerrainResourceManager (its farms earn a fixed income), so its games build
+  no resource grid. A RotWK game's state hash and saves are unchanged.
 - **Files read through a file system ask that file system:** map chunks (`MapReadOptions::bfme1`, set by every map / base / library reader
   from its file system), the map cache, and the W3D model and texture layout (`W3DFileSource::FlatAssetLayout`, `Resolve_W3D_Texture`'s
   `flatLayout`), which the simulation's asset manager (launch bones) also reads.
