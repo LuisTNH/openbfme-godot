@@ -500,6 +500,7 @@ public:
 	// player's team prototypes (Player + 0x34C) and their instances from the list head (the newest), Team::updateState (RW 0x7A208C)
 	void updateTeamStates();
 	void updateTeamState(Team &t);
+	void removeEmptyTeams(const TeamPrototype &proto);
 	// lane CAMP-1H: Player::update's team pass (RW 0x6AF269 -> RW 0x7A267D Team::updateGenericScripts) for one player
 	void updateGenericScripts(Player &p);
 	void updateGenericScripts(Team &t);

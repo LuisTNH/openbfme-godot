@@ -18,8 +18,8 @@
 #include "GameLogic/ObjectTypes.h"
 
 #include <cstdint>
-#include <deque>
 #include <functional>
+#include <list>
 #include <map>
 #include <memory>
 #include <set>
@@ -65,6 +65,7 @@ public:
 		m_teamRelations.clear();
 		m_playerRelations.clear();
 	}
+	void removeTeamRelationship(TeamID that) { m_teamRelations.erase(that); } ///< RW 0x7A58B5's step per team
 	// lane MODULES-2: RW 0x7A1C4D / 0x7A207B (team + 0x118 / + 0x11C non-empty): the team has a team or player relationship override (the partition layer
 	// of its objects is then -1, RW 0x68EE53)
 	bool hasRelationshipOverrides() const { return !m_teamRelations.empty() || !m_playerRelations.empty(); }
@@ -218,6 +219,7 @@ public:
 private:
 	friend class TeamFactory;
 	std::vector<ObjectID> m_loadedMembers; ///< lane SAVE-4a: the member ids a load read, until the post-process links them
+	bool m_notInSnapshot = false; ///< lane SAVE-4e: the snapshot being loaded lacks this team: the post-process removes it
 	TeamPrototype *m_proto;
 	TeamID m_id;
 	Object *m_head = nullptr, *m_tail = nullptr;
@@ -338,6 +340,9 @@ public:
 	// lane TEAMEVENTS-1: RW 0x7A6E8E runs the production-condition script's actions (see setCreateActionsHook) on both paths, the singleton's existing
 	// team too, after the new team is linked into its prototype and before RW 0x7A6FCB's activation
 	Team *createTeam(TeamPrototype *proto, bool activate = false);
+	// RW 0x7A6309 (BFME2 0x7A3048 TeamFactory::teamAboutToBeDeleted) and ~Team (RW 0x7A680F): the overrides other teams and the players hold for it go, then
+	// the team. It must have no member (TeamPrototype::updateState RW 0x7A676D deletes none that has)
+	void deleteTeam(Team *team);
 	// lane TEAMEVENTS-1: RW 0x7A6E8E's action run for a prototype with teamExecutesActionsOnCreate: the script engine's lookup (RW 0x758ECB) and action
 	// run (RW 0x60D053 with no team). The hook answers false while the engine has no scripts yet: the prototype is queued (in creation order) and
 	// takePendingCreateActions hands the queue to the engine once its scripts are built. Retail looks the script up in TheSidesList (RW 0x604986
@@ -374,10 +379,10 @@ public:
 private:
 	std::vector<std::unique_ptr<TeamPrototype>> m_prototypes;
 	std::multimap<std::string, size_t> m_byName; ///< case sensitive, like NAMEKEY; lane SCRIPT-2: one name per OWNER (RW 0x7A2C47 keys by both)
-	std::deque<Team> m_teams;               ///< stable addresses, creation order
+	std::list<Team> m_teams;                ///< stable addresses, creation order (ascending ids)
 	TeamID m_nextTeamID = 1;
 	int m_nextPrototypeID = 1;
-	size_t m_loadedTeamCount = (size_t)-1; ///< lane SAVE-4e: the teams the snapshot being loaded holds (-1: no load)
+	void unlinkTeam(std::list<Team>::iterator it);
 	std::function<bool(TeamPrototype &)> m_createActionsHook; ///< lane TEAMEVENTS-1
 	std::vector<TeamPrototype *> m_pendingCreateActions;      ///< lane TEAMEVENTS-1: runs the hook could not take yet
 	void runCreateActions(TeamPrototype *proto);

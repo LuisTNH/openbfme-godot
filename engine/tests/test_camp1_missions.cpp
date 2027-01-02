@@ -494,7 +494,8 @@ TEST_CASE("camp1 carn dum: MAP ANG Carn Dum plays from its intro to the victory 
 	// test, then slot 6), and in this drive the defence breaks the waves before one falls (the flag stayed unset to frame 12167)
 	REQUIRE(m.unit("Arrow Tower 01") != nullptr);
 	m.killNamed("Arrow Tower 01");
-	// the elves' waves (every phase) break on the defence: what comes near the citadel is beaten; Rogash arrives once the tower is the player's, the wall
+	// the elves' waves (every phase) break on the defence: what comes near the citadel is beaten, out to where their trebuchets stand (1200 to 2000 off the
+	// citadel; with 1400 they shot it down from just outside, frames 5300 .. 5500, and the mission was lost); Rogash arrives once the tower is the player's, the wall
 	// piece fell and the ten-minute timer ran; Glorfindel's army ("Glori's Peeps") comes and is destroyed -> "Mission Won"
 	int killed = 0;
 	bool glori = false;
@@ -502,7 +503,7 @@ TEST_CASE("camp1 carn dum: MAP ANG Carn Dum plays from its intro to the victory 
 		[&] {
 			if (m.frame() % 25 == 0)
 			{
-				killed += d.defeatUnits(std::string(), keep, 1400.0f);
+				killed += d.defeatUnits(std::string(), keep, 2000.0f);
 			}
 			// Glorfindel's army on the map: the player's army (Rogash with it) meets and destroys it
 			Team *peeps = ScriptConditions::team(m.engine(), "PlyrAttack/Glori's Peeps");
@@ -540,7 +541,11 @@ TEST_CASE("camp1 carn dum: MAP ANG Carn Dum plays from its intro to the victory 
 	}
 	REQUIRE(won);
 	expectVictory(m, 10);
-	expectTeamScripts(m, 14, 4, 0); // lane CAMP-1H: Team::updateState / updateGenericScripts (RW 0x7A208C / 0x7A267D) over the playthrough
+	// lane CAMP-1H: Team::updateState / updateGenericScripts (RW 0x7A208C / 0x7A267D) over the playthrough. 132 and 81 (were 14 and 4): the map's "Build Pike 01
+	// check" and its like make a wave as soon as TEAM_HAS_UNITS and TEAM_DESTROYED are both false, and "P1 Attack Team 01" .. "05" each take the same wave
+	// teams with TEAM_MERGE_INTO_TEAM. An emptied team goes now (RW 0x7A676D), so the checks see none and make the next wave; before, the emptied team stayed,
+	// TEAM_DESTROYED stayed true and each wave came once
+	expectTeamScripts(m, 132, 81, 0);
 }
 
 TEST_CASE("camp1 barrow wights: MAP ANG Barrow Wights plays from its intro to the victory by its own scripts")
@@ -795,7 +800,7 @@ TEST_CASE("camp1h team activation: an inactive singleton or an empty prototype a
 	e.updateTeamStates();
 	CHECK_FALSE(a->scriptState().created);
 	CHECK(a->scriptState().ready);
-	CHECK(b->scriptState().ready);
+	CHECK(emptyPrototype->teams().empty()); // a team without a member goes in the same pass (RW 0x7A676D), the singleton's stays
 }
 
 // lane CAMP-1H: every Angmar mission (the campaign's and the bonus one) run twice with no player input agrees on every frame's state hash: the map scripts,
@@ -893,7 +898,7 @@ TEST_CASE("camp1h r2 TEAM_CREATED: true for an activated team until its creation
 	CHECK(ScriptConditions::evaluate(m.engine(), c));
 	m.engine().updateTeamStates(); // the creation step: + 0x5E cleared
 	CHECK_FALSE(ScriptConditions::evaluate(m.engine(), c));
-	CHECK_FALSE(t->scriptState().created);
+	CHECK(proto->teams().empty()); // the same pass deletes the team without a member (RW 0x7A676D)
 }
 
 TEST_CASE("camp1h r2 AttachUpdate: a carrier's death kills the carried object with source 0, not by itself (no attacked-by-self record)")

@@ -55,6 +55,7 @@ TEST_CASE("teamevents1 teamExecutesActionsOnCreate (RW 0x7A6E8E): each new team 
 		  "conditions, the owner's side); its ENABLE_SCRIPT arms the team's one-shot hook, which a second team fires again; without the flag nothing runs")
 {
 	ScriptGame g;
+	REQUIRE(g.lw.w.load("Object Unit\n  KindOf = SELECTABLE\nEnd\n", INI_LOAD_OVERWRITE, "units.ini").empty());
 	// Alice's side: the production conditions (never true, the first inactive: RW 0x60D053 runs the actions whatever the script's state) and the hooks
 	// (inactive subroutines, one-shot)
 	g.lists[1].items.push_back(item(script("Create Builder", { { cond("CONDITION_FALSE", {}) } },
@@ -79,6 +80,7 @@ TEST_CASE("teamevents1 teamExecutesActionsOnCreate (RW 0x7A6E8E): each new team 
 
 	// the first team: the actions run at its creation (RW 0x7A6F65), before it is activated (RW 0x7A6FCB)
 	Team *t1 = teams.createTeam(proto, true);
+	g.lw.make("Unit", t1); // a team without a member goes (RW 0x7A676D)
 	CHECK(g.counter("Alice/Created") == 1);
 	CHECK(e.scriptActive("Alice/Rebuild"));
 	CHECK(e.stats().teamCreateActionsRun == 1);
@@ -91,6 +93,7 @@ TEST_CASE("teamevents1 teamExecutesActionsOnCreate (RW 0x7A6E8E): each new team 
 
 	// a second team of the prototype: its own attempt flags, the prototype's (active) copy: the hook fires again
 	Team *t2 = teams.createTeam(proto, true);
+	g.lw.make("Unit", t2);
 	CHECK(t2 != t1);
 	CHECK(g.counter("Alice/Created") == 2);
 	frames(g, 10);
@@ -98,6 +101,7 @@ TEST_CASE("teamevents1 teamExecutesActionsOnCreate (RW 0x7A6E8E): each new team 
 
 	// the same team without the flag: no action run, the hook's script stays inactive, so the prototype's copy is inactive and never fires (RW 0x7A285D)
 	Team *p1 = teams.createTeam(plainProto, true);
+	g.lw.make("Unit", p1);
 	frames(g, 10);
 	CHECK(p1->scriptState().ready);
 	CHECK(g.counter("Alice/Plain Created") == -999);
@@ -159,13 +163,18 @@ TEST_CASE("teamevents1 retail MAP ANG Amon Sul: a 'Barracks 1 Rebuilding Team' (
 	REQUIRE(m.until([&] { return !m.flag("PlyrArnor/Flag - Barracks 1 Built") && !m.flag("PlyrArnor/Flag - Barracks 1 UC"); }, 50));
 
 	// the hook fires once per team: its one-shot clears that team's Team + 0x70 (RW 0x7A272B) when its conditions held (RW 0x609D97)
+	// a member each: a team without one goes (RW 0x7A676D)
+	const ThingTemplate *porter = m.logic().things().findTemplate(proto->getDict().getAsciiString("teamUnitType1"));
+	REQUIRE(porter != nullptr);
 	Team *t1 = teams.createTeam(proto, true); // the AI's RW 0x8F4B0D -> 0x7A6E8E (the AI's team production is not ported)
+	m.logic().newObject(porter, t1, ObjectStatusMaskType{});
 	CHECK(e.stats().teamCreateActionsRun == 1);
 	CHECK(hook->active);
 	REQUIRE(m.until([&] { return !t1->scriptState().attemptGeneric[0]; }, 50));
 
 	// the porter lost: a new team of the prototype (TEAM_DELETE by "Despawn Barracks 1 Builder" only once the barracks stand again)
 	Team *t2 = teams.createTeam(proto, true);
+	m.logic().newObject(porter, t2, ObjectStatusMaskType{});
 	CHECK(t2 != t1);
 	CHECK(e.stats().teamCreateActionsRun == 2);
 	CHECK(t2->scriptState().attemptGeneric[0]);

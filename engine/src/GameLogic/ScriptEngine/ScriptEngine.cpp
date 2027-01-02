@@ -2056,6 +2056,7 @@ void ScriptEngine::updateTeamStates()
 			{
 				updateTeamState(*t);
 			}
+			removeEmptyTeams(*proto);
 		}
 	}
 }
@@ -2254,6 +2255,35 @@ void ScriptEngine::updateTeamState(Team &t)
 	{
 		t.expireOrders(m_logic.getFrame());
 		t.updateThreatOrder(m_logic);
+	}
+}
+
+// RW 0x7A67A5 .. 0x7A680B, the second half of TeamPrototype::updateState (BFME2 0x7A34AC the same): an active instance (+ 0x5D) without a member is deleted,
+// unless the prototype is a singleton (+ 0x18 bit 0) or the team its owner's default team (RW 0x7A67CD). An inactive one is still being made
+void ScriptEngine::removeEmptyTeams(const TeamPrototype &proto)
+{
+	if (proto.getIsSingleton())
+	{
+		return;
+	}
+	const Player *owner = proto.getControllingPlayer();
+	const std::vector<Team *> instances(proto.teams().rbegin(), proto.teams().rend());
+	for (Team *t : instances)
+	{
+		if (t->getFirstMember() || !t->isActive() || (owner && owner->getDefaultTeam() == t))
+		{
+			continue;
+		}
+		PlayerList &players = m_logic.players();
+		for (int i = 0; i < players.getPlayerCount(); ++i) // RW 0x7A6343 -> 0x6A8523
+		{
+			if (Player *p = players.getNthPlayer(i))
+			{
+				p->removeTeamRelationship(t);
+			}
+		}
+		removeSequentialScriptsOf(INVALID_ID, t->getID()); // ~Team -> RW 0x604CD9
+		players.teams().deleteTeam(t);
 	}
 }
 

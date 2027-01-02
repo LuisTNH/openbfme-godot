@@ -29,6 +29,6 @@ public:
 	static const TeamThreat *find(const Team &team); ///< null: none was made for it
 
 private:
-	std::vector<std::pair<const Team *, TeamThreat>> m_threats; ///< by address
+	std::vector<std::pair<TeamID, TeamThreat>> m_threats; ///< by id: a team deleted in the pass may leave its address to a new one
 	const TeamThreats *m_outer;
 };

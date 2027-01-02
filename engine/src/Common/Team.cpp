@@ -297,20 +297,22 @@ TeamThreat TeamThreat::of(Team &team, GameLogic &logic)
 TeamThreats::TeamThreats(GameLogic &logic, const std::vector<Team *> &teams)
 	: m_outer(t_threats)
 {
+	std::vector<Team *> made;
 	for (Team *t : teams)
 	{
 		if (t->getFirstMember())
 		{
-			m_threats.emplace_back(t, TeamThreat());
+			m_threats.emplace_back(t->getID(), TeamThreat());
+			made.push_back(t);
 		}
 	}
-	JobSystem::logic().parallelFor(m_threats.size(), 1, [this, &logic](size_t, size_t begin, size_t end) {
+	JobSystem::logic().parallelFor(m_threats.size(), 1, [this, &logic, &made](size_t, size_t begin, size_t end) {
 		for (size_t i = begin; i < end; ++i)
 		{
-			m_threats[i].second = TeamThreat::of(*const_cast<Team *>(m_threats[i].first), logic);
+			m_threats[i].second = TeamThreat::of(*made[i], logic);
 		}
 	});
-	std::sort(m_threats.begin(), m_threats.end(), [](const auto &a, const auto &b) { return std::less<const Team *>()(a.first, b.first); }); // for find alone
+	std::sort(m_threats.begin(), m_threats.end(), [](const auto &a, const auto &b) { return a.first < b.first; }); // for find alone
 	t_threats = this;
 }
 
@@ -326,8 +328,8 @@ const TeamThreat *TeamThreats::find(const Team &team)
 		return nullptr;
 	}
 	const auto &all = t_threats->m_threats;
-	const auto it = std::lower_bound(all.begin(), all.end(), &team, [](const auto &a, const Team *t) { return std::less<const Team *>()(a.first, t); });
-	return it != all.end() && it->first == &team ? &it->second : nullptr;
+	const auto it = std::lower_bound(all.begin(), all.end(), team.getID(), [](const auto &a, TeamID id) { return a.first < id; });
+	return it != all.end() && it->first == team.getID() ? &it->second : nullptr;
 }
 
 // RW 0x7A1C5E: the list node at `index` goes (the registry is not touched)
@@ -570,7 +572,7 @@ Team *TeamFactory::createTeam(TeamPrototype *proto, bool activate)
 		return t;
 	}
 	m_teams.emplace_back(proto, m_nextTeamID++);
-	Team *t = &m_teams.back();
+	Team *t = &m_teams.back(); // the highest id
 	proto->m_teams.push_back(t);
 	// lane CAMP-1H: the constructor (RW 0x7A6C91 -> RW 0x7A6E0D): + 0x60 when the prototype has an EnemySighted (+ 0x1FC) or AllClear (+ 0x200) script
 	const TeamTemplateScripts &ts = proto->templateScripts();
@@ -581,6 +583,26 @@ Team *TeamFactory::createTeam(TeamPrototype *proto, bool activate)
 		t->setActive();
 	}
 	return t;
+}
+
+void TeamFactory::unlinkTeam(std::list<Team>::iterator it)
+{
+	std::vector<Team *> &list = it->getPrototype()->m_teams;
+	list.erase(std::remove(list.begin(), list.end(), &*it), list.end());
+	m_teams.erase(it);
+}
+
+void TeamFactory::deleteTeam(Team *team)
+{
+	if (team->getFirstMember())
+	{
+		throw std::logic_error("TeamFactory::deleteTeam: team '" + team->getName() + "' has members");
+	}
+	for (Team &t : m_teams)
+	{
+		t.removeTeamRelationship(team->getID()); // RW 0x7A58B5, each prototype's instances
+	}
+	unlinkTeam(std::find_if(m_teams.begin(), m_teams.end(), [team](const Team &t) { return &t == team; }));
 }
 
 // lane TEAMEVENTS-1: RW 0x7A6E8E's "if (prototype + 0x240) { script = RW 0x758ECB(owner, + 0x23C); if (script) RW 0x60D053(...) }"
@@ -925,58 +947,77 @@ void TeamFactory::xfer(Xfer &x)
 			tp->setAttackPriorityName(v.current >= 2 ? priorityName : std::string());
 		}
 	}
-	// every team in creation order: (id, prototype id); a team past the game's own is created with its saved id (ZH TeamPrototype::xfer creates a team
-	// it does not find)
-	// lane SAVE-4e review r2: while a load that trims the later teams is pending (its post-process removes them), a save of the factory (the Objects
-	// block's copy of the core blocks, reloaded mid-load) holds the snapshot's teams only, so that reload keeps them pending too
-	const size_t saved = m_loadedTeamCount != (size_t)-1 && m_loadedTeamCount < m_teams.size() ? m_loadedTeamCount : m_teams.size();
-	std::uint32_t teams = (std::uint32_t)saved;
+	// every team in creation order (ascending ids): (id, prototype id). A load keeps the teams both have, creates the ones the game lacks with their saved id
+	// (ZH TeamPrototype::xfer creates a team it does not find) and marks the ones the snapshot lacks: made after its moment, or made by the map and deleted
+	// since (TeamPrototype::updateState RW 0x7A676D). Those lose their state now and are removed by the post-process (they must hold no member by then: the
+	// snapshot's objects never name them)
+	// lane SAVE-4e review r2: while such a load is pending, a save of the factory (the Objects block's copy of the core blocks, reloaded mid-load) holds
+	// the snapshot's teams only, so that reload keeps the others pending too
+	std::uint32_t teams = (std::uint32_t)std::count_if(m_teams.begin(), m_teams.end(), [](const Team &t) { return !t.m_notInSnapshot; });
 	x.xferCount(&teams, 8, sizeof(Team)); // (id, prototype id); each team's own state follows after the list
-	// lane SAVE-4e: a snapshot with fewer teams than this game (an older moment of the same game: a refused load's put-back, LiveGame::loadSnapshot) loads
-	// too: its teams must be this game's first ones; the later ones lose their state now and are removed by the post-process (they must hold no
-	// member by then: the snapshot's objects never name them)
-	if (x.isLoading())
+	if (!x.isLoading())
 	{
-		m_loadedTeamCount = (size_t)teams; // a save keeps a pending trim (the Objects block saves the core blocks mid-load)
-	}
-	for (std::uint32_t i = 0; i < teams; ++i)
-	{
-		std::uint32_t id = i < m_teams.size() ? m_teams[i].getID() : 0;
-		std::int32_t proto = i < m_teams.size() ? m_teams[i].getPrototype()->getID() : 0;
-		x.xferUnsignedInt(&id);
-		x.xferInt(&proto);
-		if (!x.isLoading())
+		for (Team &t : m_teams)
 		{
-			continue;
-		}
-		if (i < m_teams.size())
-		{
-			if (id != m_teams[i].getID() || proto != m_teams[i].getPrototype()->getID())
+			if (!t.m_notInSnapshot)
 			{
-				throw XferException("the snapshot's team " + std::to_string(i) + " is " + std::to_string(id) + " of prototype " + std::to_string(proto)
-					+ ", this game's is " + std::to_string(m_teams[i].getID()) + " of prototype " + std::to_string(m_teams[i].getPrototype()->getID()));
+				std::uint32_t id = t.getID();
+				std::int32_t proto = t.getPrototype()->getID();
+				x.xferUnsignedInt(&id);
+				x.xferInt(&proto);
 			}
-			continue;
 		}
-		TeamPrototype *tp = nullptr;
-		for (const std::unique_ptr<TeamPrototype> &p : m_prototypes)
+	}
+	else
+	{
+		for (Team &t : m_teams)
 		{
-			tp = p->getID() == proto ? p.get() : tp;
+			t.m_notInSnapshot = true;
 		}
-		if (!tp || id == TEAM_ID_INVALID || findTeamByID(id) || (tp->getIsSingleton() && !tp->m_teams.empty()))
+		TeamID last = TEAM_ID_INVALID;
+		for (std::uint32_t i = 0; i < teams; ++i)
 		{
-			throw XferException("the snapshot's team " + std::to_string(id) + " of prototype " + std::to_string(proto) + " cannot be created");
+			std::uint32_t id = 0;
+			std::int32_t proto = 0;
+			x.xferUnsignedInt(&id);
+			x.xferInt(&proto);
+			if (id <= last)
+			{
+				throw XferException("the snapshot's team " + std::to_string(id) + " follows team " + std::to_string(last) + ": the ids must ascend");
+			}
+			last = id;
+			auto at = std::find_if(m_teams.begin(), m_teams.end(), [id](const Team &t) { return t.getID() >= id; });
+			if (at != m_teams.end() && at->getID() == id)
+			{
+				if (proto != at->getPrototype()->getID())
+				{
+					throw XferException("the snapshot's team " + std::to_string(i) + " is " + std::to_string(id) + " of prototype " + std::to_string(proto)
+						+ ", this game's is " + std::to_string(at->getID()) + " of prototype " + std::to_string(at->getPrototype()->getID()));
+				}
+				at->m_notInSnapshot = false;
+				continue;
+			}
+			TeamPrototype *tp = nullptr;
+			for (const std::unique_ptr<TeamPrototype> &p : m_prototypes)
+			{
+				tp = p->getID() == proto ? p.get() : tp;
+			}
+			if (!tp || (tp->getIsSingleton() && !tp->m_teams.empty()))
+			{
+				throw XferException("the snapshot's team " + std::to_string(id) + " of prototype " + std::to_string(proto) + " cannot be created");
+			}
+			Team *made = &*m_teams.emplace(at, tp, id);
+			std::vector<Team *> &list = tp->m_teams;
+			list.insert(std::find_if(list.begin(), list.end(), [id](const Team *t) { return t->getID() > id; }), made);
 		}
-		m_teams.emplace_back(tp, id);
-		tp->m_teams.push_back(&m_teams.back());
 	}
 	if (x.isLoading()) // lane SAVE-4e (closed sets): the id counters are past every team and prototype (a lower one would issue an id twice)
 	{
-		for (size_t i = 0; i < m_teams.size() && i < teams; ++i)
+		for (const Team &t : m_teams)
 		{
-			if (m_teams[i].getID() >= m_nextTeamID)
+			if (!t.m_notInSnapshot && t.getID() >= m_nextTeamID)
 			{
-				throw XferException("the snapshot's next team id " + std::to_string(m_nextTeamID) + " is not past team " + std::to_string(m_teams[i].getID()));
+				throw XferException("the snapshot's next team id " + std::to_string(m_nextTeamID) + " is not past team " + std::to_string(t.getID()));
 			}
 		}
 		for (const std::unique_ptr<TeamPrototype> &tp : m_prototypes)
@@ -988,19 +1029,16 @@ void TeamFactory::xfer(Xfer &x)
 			}
 		}
 	}
-	size_t stated = 0;
 	for (Team &t : m_teams)
 	{
-		if (stated >= teams) // a load: a team past the snapshot's; a save: past the pending load's (see above)
+		if (!t.m_notInSnapshot)
 		{
-			if (x.isLoading())
-			{
-				t.m_loadedMembers.clear(); // a team past the snapshot's (removed by the post-process)
-			}
-			continue;
+			t.xfer(x);
 		}
-		t.xfer(x);
-		++stated;
+		else if (x.isLoading())
+		{
+			t.m_loadedMembers.clear();
+		}
 	}
 }
 
@@ -1053,19 +1091,20 @@ void TeamFactory::loadPostProcess(const std::function<Object *(ObjectID)> &findO
 		t.m_loadedMembers.clear();
 		++i;
 	}
-	// lane SAVE-4e: the teams past the snapshot's (see xfer) go, last first; each must be empty
-	while (m_loadedTeamCount != (size_t)-1 && m_teams.size() > m_loadedTeamCount)
+	// lane SAVE-4e: the teams the snapshot lacks (see xfer) go; each must be empty
+	for (auto it = m_teams.begin(); it != m_teams.end();)
 	{
-		Team &t = m_teams.back();
-		if (t.getFirstMember())
+		const auto team = it++;
+		if (!team->m_notInSnapshot)
 		{
-			throw XferException("team " + std::to_string(t.getID()) + " '" + t.getName() + "', past the snapshot's teams, still has a member");
+			continue;
 		}
-		std::vector<Team *> &list = t.getPrototype()->m_teams;
-		list.erase(std::remove(list.begin(), list.end(), &t), list.end());
-		m_teams.pop_back();
+		if (team->getFirstMember())
+		{
+			throw XferException("team " + std::to_string(team->getID()) + " '" + team->getName() + "', which the snapshot lacks, still has a member");
+		}
+		unlinkTeam(team);
 	}
-	m_loadedTeamCount = (size_t)-1;
 }
 
 // ---- lane SAVE-4b (see Team.h) ------------------------------------------------------------------------------------------------------------------------------

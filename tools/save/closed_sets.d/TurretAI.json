@@ -1,0 +1,3 @@
+{
+ "GameLogic/AI/TurretAI.cpp::TurretAI::xfer::m_victimInitialTeam#1": "open: the victim's team id when the turret took its target, only compared with the victim's team now; a team gone since may stay named"
+}
