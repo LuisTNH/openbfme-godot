@@ -18,10 +18,12 @@
 #include "GameNetwork/Transport.h"
 
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <map>
 #include <memory>
 #include <sstream>
+#include <thread>
 
 namespace
 {
@@ -915,6 +917,54 @@ TEST_CASE("bfme1 multiplayer: an online host who presses Play Game waits for the
 	CHECK(f.gameCalls("PopUpConnectingOpen") == 1);
 	REQUIRE(f.wm->aptText("APT:ConnectingPlayer2Name"));
 	CHECK(*f.wm->aptText("APT:ConnectingPlayer2Name") == "Visitor");
+}
+
+TEST_CASE("bfme1 multiplayer: a ready that comes at the last moment starts the game, though the host's next question is still on its way")
+{
+	OnlineFx f(true);
+	f.signIn();
+	f.page("OnlineCustomMatch");
+	f.createRoom();
+	std::string joined = view(0, 2);
+	const std::string open = "{\"slot\":1,\"state\":\"open\",\"name\":\"\"";
+	joined.replace(joined.find(open), open.size(), "{\"slot\":1,\"state\":\"player\",\"name\":\"Visitor\"");
+	std::string ready = joined;
+	ready.replace(ready.find("\"ready\":false", ready.find("Visitor")), 13, "\"ready\":true");
+	ready.replace(ready.find("\"seq\":2"), 7, "\"seq\":3");
+	// the client's next request
+	const auto ask = [&f] {
+		std::vector<OnlineLobbyClient::HttpRequest> requests;
+		for (int i = 0; i < 64 && requests.empty(); ++i)
+		{
+			f.client.update(f.ms += 100);
+			requests = f.client.takeRequests();
+		}
+		REQUIRE(requests.size() == 1);
+		return requests[0];
+	};
+	const auto answer = [&f](const OnlineLobbyClient::HttpRequest &r, const std::string &room) { f.client.deliver(r.id, 200, "{\"v\":1,\"game\":" + room + "}", ""); };
+	for (int i = 0; i < 24 && !f.client.gameInfo().slots[1].isHuman(); ++i)
+	{
+		answer(ask(), joined);
+	}
+	f.tick();
+	f.command("AptOnline::CustomMatch::PlayGame");
+	for (int i = 0; i < 24 && f.screen->openPlayState() != 8; ++i)
+	{
+		answer(ask(), joined);
+		f.tick();
+	}
+	REQUIRE(f.screen->openPlayState() == 8);
+	answer(ask(), ready);
+	const auto late = ask();
+	REQUIRE(f.client.busy());
+	std::this_thread::sleep_for(std::chrono::milliseconds(3200)); // past the time the players have
+	f.tick();
+	CHECK(f.screen->openPlayState() == 8);
+	CHECK(f.gameCalls("PopUpConnectingOpen") == 0);
+	answer(late, ready);
+	f.tick();
+	CHECK(f.gameCalls("PopUpConnectingOpen") == 1);
 }
 
 TEST_CASE("bfme1 multiplayer: an online host removes a player by giving the slot another state; RotWK's slot box holds the name alone")

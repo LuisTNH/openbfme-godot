@@ -971,9 +971,10 @@ struct AptMenuPlayer::Impl
 				px.resize((int64_t)entry.rgba.size());
 				memcpy(px.ptrw(), entry.rgba.data(), entry.rgba.size());
 				Ref<godot::Image> image = godot::Image::create_from_data(entry.width, entry.height, false, godot::Image::FORMAT_RGBA8, px);
-				if (bfme1Mounted() && image->is_invisible())
+				// BFME1's four army pictures leave their alpha unused: 0 throughout. No other picture of BFME1 1.03 does
+				if (bfme1Mounted() && AsciiStringUtil::compareNoCase(img->filename, "AptComponents_002.tga") == 0 && image->is_invisible())
 				{
-					image->convert(godot::Image::FORMAT_RGB8); // BFME1's four army pictures (AptComponents_002.tga) leave their alpha unused: 0 throughout
+					image->convert(godot::Image::FORMAT_RGB8);
 				}
 				Ref<ImageTexture> texture = ImageTexture::create_from_image(image);
 				it = godotTextures.emplace(key, texture).first;

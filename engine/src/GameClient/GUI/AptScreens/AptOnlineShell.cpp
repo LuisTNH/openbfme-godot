@@ -2544,7 +2544,8 @@ void AptOnlineShell::waitForThePlayers()
 		requestStart();
 		return;
 	}
-	if (NetMilliseconds() < m_playersDue)
+	// with everybody ready only an answer of the lobby is missing: the ready may have come at the last moment, so that gets as long again
+	if (NetMilliseconds() < m_playersDue + (missing == MAX_SLOTS ? kPlayersWaitMs : 0))
 	{
 		return;
 	}
