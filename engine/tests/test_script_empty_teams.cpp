@@ -158,3 +158,52 @@ TEST_CASE("empty teams: a snapshot taken before a team went loads into the game 
 	full.teams.loadPostProcess(empty);
 	CHECK(ids(*full.raid) == two);
 }
+
+TEST_CASE("empty teams: a team the snapshot lacks is not found while the load is pending, so a snapshot that still names it is refused")
+{
+	RaidGame g;
+	Team *teams[3];
+	for (Team *&team : teams)
+	{
+		team = g.teams.createTeam(g.raid, false);
+	}
+	const TeamID middle = teams[1]->getID();
+	XferSave lacking; // the same game without its middle team
+	{
+		RaidGame other;
+		Team *t[3];
+		for (Team *&team : t)
+		{
+			team = other.teams.createTeam(other.raid, false);
+		}
+		REQUIRE(t[1]->getID() == middle);
+		other.teams.deleteTeam(t[1]);
+		other.teams.xfer(lacking);
+	}
+	const auto find = [&g](ObjectID id) { return g.lw.logic->findObjectByID(id); };
+
+	SUBCASE("a player's default team")
+	{
+		Team *home = g.bob->getDefaultTeam();
+		g.bob->setDefaultTeam(teams[1]);
+		XferSave players;
+		g.lw.players.xfer(players);
+		g.bob->setDefaultTeam(home);
+		XferLoad loadTeams(lacking.data());
+		g.teams.xfer(loadTeams);
+		CHECK(g.teams.findTeamByID(middle) == nullptr);
+		CHECK(g.teams.findTeamByID(teams[0]->getID()) == teams[0]);
+		CHECK(g.teams.findTeamByID(teams[2]->getID()) == teams[2]);
+		XferLoad loadPlayers(players.data());
+		CHECK_THROWS_WITH(g.lw.players.xfer(loadPlayers), doctest::Contains(("its default team " + std::to_string(middle) + " does not exist").c_str()));
+	}
+	SUBCASE("an object's team")
+	{
+		Object *o = g.lw.make("Raider", teams[1]);
+		XferLoad loadTeams(lacking.data());
+		g.teams.xfer(loadTeams);
+		CHECK_THROWS_WITH(g.teams.loadPostProcess(find), doctest::Contains("which the snapshot lacks, still has a member"));
+		CHECK(o->getTeam() == teams[1]); // refused before any list was touched
+		CHECK(teams[1]->getFirstMember() == o);
+	}
+}

@@ -705,7 +705,7 @@ Team *TeamFactory::findTeamByID(TeamID id) const
 	}
 	for (const Team &t : m_teams)
 	{
-		if (t.getID() == id)
+		if (t.getID() == id && !t.m_notInSnapshot) // a team the snapshot being loaded lacks is as good as gone: what names it there is refused
 		{
 			return const_cast<Team *>(&t);
 		}
@@ -1052,6 +1052,10 @@ void TeamFactory::loadPostProcess(const std::function<Object *(ObjectID)> &findO
 	for (Team &t : m_teams)
 	{
 		const std::string team = "team " + std::to_string(t.getID()) + " '" + t.getName() + "'";
+		if (t.m_notInSnapshot && t.getFirstMember()) // before the lists are emptied below
+		{
+			throw XferException(team + ", which the snapshot lacks, still has a member");
+		}
 		for (ObjectID id : t.m_loadedMembers)
 		{
 			const auto seen = listedIn.find(id);
@@ -1091,19 +1095,14 @@ void TeamFactory::loadPostProcess(const std::function<Object *(ObjectID)> &findO
 		t.m_loadedMembers.clear();
 		++i;
 	}
-	// lane SAVE-4e: the teams the snapshot lacks (see xfer) go; each must be empty
+	// lane SAVE-4e: the teams the snapshot lacks (see xfer) go; each is empty (checked above)
 	for (auto it = m_teams.begin(); it != m_teams.end();)
 	{
 		const auto team = it++;
-		if (!team->m_notInSnapshot)
+		if (team->m_notInSnapshot)
 		{
-			continue;
+			unlinkTeam(team);
 		}
-		if (team->getFirstMember())
-		{
-			throw XferException("team " + std::to_string(team->getID()) + " '" + team->getName() + "', which the snapshot lacks, still has a member");
-		}
-		unlinkTeam(team);
 	}
 }
 
